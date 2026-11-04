@@ -1,0 +1,140 @@
+import { LEVEL_POINTS, type Level } from "./levels";
+
+/** A player who can be put on court. */
+export interface QueuePlayer {
+  playerId: string;
+  level: Level;
+  status: "waiting" | "playing" | "resting" | "left";
+  gamesPlayed: number;
+  /** epoch ms — when the player joined the back of the queue */
+  queuedAt: number;
+}
+
+/** Past matches in this session, used to avoid repeat partners/opponents. */
+export interface PastMatch {
+  teamA: string[];
+  teamB: string[];
+}
+
+export interface Split {
+  teamA: [string, string];
+  teamB: [string, string];
+  sumA: number;
+  sumB: number;
+  diff: number;
+  partnerRepeats: number;
+  opponentRepeats: number;
+}
+
+const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+
+export interface History {
+  partners: Map<string, number>;
+  opponents: Map<string, number>;
+}
+
+export function buildHistory(matches: PastMatch[]): History {
+  const partners = new Map<string, number>();
+  const opponents = new Map<string, number>();
+  const inc = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
+  for (const m of matches) {
+    for (const team of [m.teamA, m.teamB]) {
+      for (let i = 0; i < team.length; i++)
+        for (let j = i + 1; j < team.length; j++) inc(partners, pairKey(team[i], team[j]));
+    }
+    for (const a of m.teamA) for (const b of m.teamB) inc(opponents, pairKey(a, b));
+  }
+  return { partners, opponents };
+}
+
+/** Queue order: fewest games first, then longest waiting. Resting/playing/left are skipped. */
+export function sortQueue<T extends QueuePlayer>(players: T[]): T[] {
+  return players
+    .filter((p) => p.status === "waiting")
+    .sort((a, b) => a.gamesPlayed - b.gamesPlayed || a.queuedAt - b.queuedAt || a.playerId.localeCompare(b.playerId));
+}
+
+export function selectNextFour<T extends QueuePlayer>(players: T[]): T[] | null {
+  const q = sortQueue(players);
+  return q.length >= 4 ? q.slice(0, 4) : null;
+}
+
+/** All 3 ways to split 4 players into 2 doubles teams, scored. */
+export function scoreSplits(four: { playerId: string; level: Level }[], history: History): Split[] {
+  if (four.length !== 4) throw new Error("need exactly 4 players");
+  const [p0, p1, p2, p3] = four;
+  const combos: [typeof p0, typeof p0, typeof p0, typeof p0][] = [
+    [p0, p1, p2, p3],
+    [p0, p2, p1, p3],
+    [p0, p3, p1, p2],
+  ];
+  return combos.map(([a1, a2, b1, b2]) => {
+    const sumA = LEVEL_POINTS[a1.level] + LEVEL_POINTS[a2.level];
+    const sumB = LEVEL_POINTS[b1.level] + LEVEL_POINTS[b2.level];
+    const partnerRepeats =
+      (history.partners.get(pairKey(a1.playerId, a2.playerId)) ?? 0) +
+      (history.partners.get(pairKey(b1.playerId, b2.playerId)) ?? 0);
+    let opponentRepeats = 0;
+    for (const a of [a1, a2]) for (const b of [b1, b2]) opponentRepeats += history.opponents.get(pairKey(a.playerId, b.playerId)) ?? 0;
+    return {
+      teamA: [a1.playerId, a2.playerId],
+      teamB: [b1.playerId, b2.playerId],
+      sumA,
+      sumB,
+      diff: Math.abs(sumA - sumB),
+      partnerRepeats,
+      opponentRepeats,
+    };
+  });
+}
+
+/**
+ * Rank splits: smallest point difference first; ties broken by fewer repeat
+ * partners, then fewer repeat opponents, then random (rng injectable for tests).
+ */
+export function rankSplits(splits: Split[], rng: () => number = Math.random): Split[] {
+  const withR = splits.map((s) => ({ s, r: rng() }));
+  withR.sort(
+    (x, y) =>
+      x.s.diff - y.s.diff ||
+      x.s.partnerRepeats - y.s.partnerRepeats ||
+      x.s.opponentRepeats - y.s.opponentRepeats ||
+      x.r - y.r,
+  );
+  return withR.map((x) => x.s);
+}
+
+export function bestSplit(four: { playerId: string; level: Level }[], history: History, rng?: () => number): Split {
+  return rankSplits(scoreSplits(four, history), rng)[0];
+}
+
+const splitKey = (s: { teamA: string[]; teamB: string[] }) => {
+  const a = [...s.teamA].sort().join(",");
+  const b = [...s.teamB].sort().join(",");
+  return [a, b].sort().join(" vs ");
+};
+
+/** Re-roll: best split among the same 4 that is different from the current one. */
+export function rerollSplit(
+  four: { playerId: string; level: Level }[],
+  current: { teamA: string[]; teamB: string[] },
+  history: History,
+  rng?: () => number,
+): Split {
+  const ranked = rankSplits(scoreSplits(four, history), rng);
+  const cur = splitKey(current);
+  return ranked.find((s) => splitKey(s) !== cur) ?? ranked[0];
+}
+
+/** Pick next 4 from the queue and split them into balanced teams. */
+export function makeMatch<T extends QueuePlayer>(players: T[], history: History, rng?: () => number) {
+  const four = selectNextFour(players);
+  if (!four) return null;
+  return bestSplit(four, history, rng);
+}
+
+/** Equal split of the total price, rounded up to whole baht. */
+export function perPersonCost(totalPrice: number, headcount: number): number {
+  if (headcount <= 0 || totalPrice <= 0) return 0;
+  return Math.ceil(totalPrice / headcount);
+}
