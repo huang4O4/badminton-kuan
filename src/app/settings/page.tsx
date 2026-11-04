@@ -1,8 +1,17 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { BottomNav } from "@/components/ui";
 
-export default async function Settings() {
+export default function Settings() {
+  return (
+    <Suspense fallback={<><div className="top"><p>ตั้งค่า</p><h1>บัญชีของฉัน</h1></div><BottomNav active="settings" /></>}>
+      <SettingsContent />
+    </Suspense>
+  );
+}
+
+async function SettingsContent() {
   const user = await requireUser();
   return (
     <>

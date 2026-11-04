@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { stateByShareCode } from "@/lib/engine";
@@ -10,7 +11,15 @@ export async function generateMetadata({ params }: P): Promise<Metadata> {
   return { title: st ? `${st.session.name} · ก๊วนแบด` : "ก๊วนแบด", robots: { index: false } };
 }
 
-export default async function SharePage({ params }: P) {
+export default function SharePage({ params }: P) {
+  return (
+    <Suspense fallback={<div className="top"><h1>ก๊วนแบด</h1></div>}>
+      <ShareContent params={params} />
+    </Suspense>
+  );
+}
+
+async function ShareContent({ params }: P) {
   const { code } = await params;
   const st = await stateByShareCode(code);
   if (!st) notFound();

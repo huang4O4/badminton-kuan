@@ -1,0 +1,9 @@
+# Next 16.4.5 and a few of its dependencies were published inside
+# pnpm's default 24h minimumReleaseAge window.
+minimumReleaseAgeExclude:
+  - next
+  - "@next/*"
+  - eslint-config-next
+  - electron-to-chromium
+  - enhanced-resolve
+  - is-core-module

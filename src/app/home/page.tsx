@@ -1,9 +1,18 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { BottomNav, StatusPill, thaiDate, timeRange } from "@/components/ui";
 
-export default async function Home() {
+export default function Home() {
+  return (
+    <Suspense fallback={<><div className="top"><p>สวัสดี 👋</p><h1>หน้าหลัก</h1></div><BottomNav active="home" /></>}>
+      <HomeContent />
+    </Suspense>
+  );
+}
+
+async function HomeContent() {
   const user = await requireUser();
   const { data: sessions } = await db()
     .from("sessions")

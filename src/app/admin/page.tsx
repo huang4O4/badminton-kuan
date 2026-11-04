@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { requireSuperAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -11,7 +12,24 @@ function bangkokMonthStartIso() {
   return new Date(`${ym}-01T00:00:00+07:00`).toISOString();
 }
 
-export default async function AdminPage() {
+export default function AdminPage() {
+  return (
+    <Suspense fallback={<AdminFallback />}>
+      <AdminContent />
+    </Suspense>
+  );
+}
+
+function AdminFallback() {
+  return (
+    <div className="top">
+      <p><Link href="/home">← หน้าหลัก</Link></p>
+      <h1>🛡️ Dashboard ผู้ดูแล</h1>
+    </div>
+  );
+}
+
+async function AdminContent() {
   const me = await requireSuperAdmin();
   const monthStart = bangkokMonthStartIso();
   const c = (t: string) => db().from(t).select("*", { count: "exact", head: true });

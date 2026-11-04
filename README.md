@@ -22,7 +22,7 @@ Concurrency: ending a game and claiming a court go through two Postgres function
 ## Setup
 1. `cp .env.example .env.local` and fill in the blanks.
 2. LINE Developers → LINE Login channel → **Callback URL**: `<NEXT_PUBLIC_SITE_URL>/api/auth/line/callback` (add both `http://localhost:3000/...` and the Vercel URL).
-3. `npm install && npm run dev`.
+3. `pnpm install && pnpm dev`.
 4. Database schema lives in `supabase/migrations/` (all 3 applied to project `dgqarmhsqvumasucjbsu`, Singapore).
 5. Node 20 works (the server client passes `ws` to supabase-js because Node 20 has no global WebSocket); Node 22+ is preferred.
 6. The service key may be the new `sb_secret_…` format or a legacy `service_role` JWT; supabase-js accepts both server-side.
@@ -33,5 +33,5 @@ Concurrency: ending a game and claiming a court go through two Postgres function
 Find your LINE user ID: LINE Developers console → your channel → Basic settings → “Your user ID”.
 
 ## Scripts
-- `npm test` — vitest unit tests for the pairing algorithm
-- `npm run build` — production build
+- `pnpm test` — vitest unit tests for the pairing algorithm
+- `pnpm build` — production build

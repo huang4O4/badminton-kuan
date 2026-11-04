@@ -1,7 +1,16 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 
-export default async function Root() {
+export default function Root() {
+  return (
+    <Suspense fallback={null}>
+      <RootRedirect />
+    </Suspense>
+  );
+}
+
+async function RootRedirect() {
   const u = await getCurrentUser();
   redirect(u ? "/home" : "/login");
 }

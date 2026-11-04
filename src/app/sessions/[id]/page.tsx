@@ -1,9 +1,18 @@
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { HttpError, requireUser } from "@/lib/auth";
 import { buildState, getOwnedSession } from "@/lib/engine";
 import SessionApp from "./session-app";
 
-export default async function SessionPage({ params }: { params: Promise<{ id: string }> }) {
+export default function SessionPage({ params }: { params: Promise<{ id: string }> }) {
+  return (
+    <Suspense fallback={<div className="top"><h1>ก๊วน</h1></div>}>
+      <SessionContent params={params} />
+    </Suspense>
+  );
+}
+
+async function SessionContent({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();

@@ -84,14 +84,13 @@ export default function AdminPanel(props: {
 
       <div className="h">คำขอเข้าใช้ ({props.requests.length})</div>
       <div className="card">
-        {props.requests.length === 0 && <p className="mut">ไม่มีคำขอ</p>}
+        {props.requests.length === 0 && <p className="mut">ไม่มีคำขอ · ผู้จัดใหม่แค่ login ด้วย LINE แล้วคำขอจะมาที่นี่</p>}
         {props.requests.map((r) => (
           <div className="q" key={r.id}>
             <Avatar url={r.picture_url} />
             <div style={{ flex: 1, minWidth: 0 }}>
               <b>{r.display_name ?? "-"}</b>
-              <p className="mut" style={{ wordBreak: "break-all" }}>{r.line_user_id}</p>
-              <p className="mut">{fmt(r.requested_at)} · {r.attempts} ครั้ง</p>
+              <p className="mut">ขอเมื่อ {fmt(r.requested_at)} · ลอง {r.attempts} ครั้ง</p>
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <button className="pill" disabled={busy} onClick={() => run({ type: "approve_request", id: r.id })}>อนุมัติ</button>
@@ -103,10 +102,14 @@ export default function AdminPanel(props: {
 
       <div className="h">ผู้จัดก๊วน</div>
       <div className="card">
-        <b>เพิ่ม LINE ID</b>
-        <input className="inp" style={{ marginTop: 8 }} placeholder="U1234… (33 ตัวอักษร)" value={lineId} onChange={(e) => setLineId(e.target.value.trim())} />
-        <input className="inp" style={{ marginTop: 8 }} placeholder="ชื่อ (ไม่บังคับ)" value={name} onChange={(e) => setName(e.target.value)} />
-        <button className="btn sm" style={{ marginTop: 8 }} disabled={busy || !lineId} onClick={async () => (await run({ type: "add_organizer", line_user_id: lineId, display_name: name })) && (setLineId(""), setName(""))}>＋ เพิ่มผู้จัด</button>
+        <b>วิธีเพิ่มผู้จัดก๊วน</b>
+        <p className="mut" style={{ marginTop: 6 }}>ส่งลิงก์เว็บนี้ให้เขา แล้วให้กด “เข้าสู่ระบบด้วย LINE” ระบบจะส่งคำขอมาที่ “คำขอเข้าใช้” ด้านบน พร้อมชื่อและรูป LINE ของเขา คุณแค่กดอนุมัติ ไม่ต้องหา ID เอง</p>
+        <details style={{ marginTop: 8 }}>
+          <summary className="mut" style={{ cursor: "pointer" }}>เพิ่มด้วย LINE User ID (ขั้นสูง)</summary>
+          <input className="inp" style={{ marginTop: 8 }} placeholder="U1234… (33 ตัวอักษร)" value={lineId} onChange={(e) => setLineId(e.target.value.trim())} />
+          <input className="inp" style={{ marginTop: 8 }} placeholder="ชื่อ (ไม่บังคับ)" value={name} onChange={(e) => setName(e.target.value)} />
+          <button className="btn sm ghost" style={{ marginTop: 8 }} disabled={busy || !lineId} onClick={async () => (await run({ type: "add_organizer", line_user_id: lineId, display_name: name })) && (setLineId(""), setName(""))}>＋ เพิ่มผู้จัด</button>
+        </details>
       </div>
       <div className="card">
         {props.organizers.map((o) => {
