@@ -21,7 +21,7 @@ Levels BG=1, N=2, S=3, P=4. Next 4 = waiting players sorted by fewest games, the
 1. `cp .env.example .env.local` and fill in the blanks.
 2. LINE Developers → LINE Login channel → **Callback URL**: `<NEXT_PUBLIC_SITE_URL>/api/auth/line/callback` (add both `http://localhost:3000/...` and the Vercel URL).
 3. `npm install && npm run dev`.
-4. Database schema lives in `supabase/migrations/` (already applied to project `ynccaqoqpefimatycrdz`).
+4. Database schema lives in `supabase/migrations/` (already applied to project `dgqarmhsqvumasucjbsu`).
 
 Find your LINE user ID: LINE Developers console → your channel → Basic settings → “Your user ID”.
 
