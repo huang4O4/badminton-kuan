@@ -13,4 +13,5 @@ export default function Root() {
 async function RootRedirect() {
   const u = await getCurrentUser();
   redirect(u ? "/home" : "/login");
+  return null;
 }
