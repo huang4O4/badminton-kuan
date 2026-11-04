@@ -4,10 +4,10 @@ export type Level = (typeof LEVELS)[number];
 export const LEVEL_POINTS: Record<Level, number> = { BG: 1, N: 2, S: 3, P: 4 };
 
 export const LEVEL_LABEL: Record<Level, string> = {
-  BG: "มือใหม่",
-  N: "ตีเป็นเกม",
-  S: "ลูกครบ",
-  P: "จริงจัง",
+  BG: "ลูกเจี๊ยบ",
+  N: "ไก่โอ๊ค",
+  S: "ไก่แจ้",
+  P: "ไก่ชน",
 };
 
 export const LEVEL_DESC: Record<Level, string> = {

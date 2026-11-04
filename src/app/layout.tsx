@@ -1,24 +1,25 @@
 import type { Metadata, Viewport } from "next";
-import { Noto_Sans_Thai } from "next/font/google";
+import { Kanit, Sarabun } from "next/font/google";
 import "./globals.css";
 
-const thai = Noto_Sans_Thai({ subsets: ["thai", "latin"], weight: ["400", "700", "800"], variable: "--font-thai" });
+const kanit = Kanit({ subsets: ["thai", "latin"], weight: ["400", "600", "700", "800"], variable: "--font-kanit" });
+const sarabun = Sarabun({ subsets: ["thai", "latin"], weight: ["400", "700"], variable: "--font-sarabun" });
 
 export const metadata: Metadata = {
-  title: "ก๊วนแบด",
-  description: "สุ่มคู่ตีแบดให้สมดุล จัดคิวอัตโนมัติ",
+  title: "ก๊วนจอนนี่ · JONNY'S GANG",
+  description: "ก๊วนจอนนี่ JONNY'S GANG · BADMINTON CLUB — สุ่มคู่ตีแบดให้สมดุล จัดคิวอัตโนมัติ",
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#0f7a3d",
+  themeColor: "#111111",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="th" className={thai.variable}>
+    <html lang="th" className={`${kanit.variable} ${sarabun.variable}`}>
       <body>
         <div className="app">{children}</div>
       </body>

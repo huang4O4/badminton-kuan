@@ -1,8 +1,8 @@
 import Link from "next/link";
-import type { Level } from "@/lib/levels";
+import { LEVEL_LABEL, type Level } from "@/lib/levels";
 
 export function Lv({ level }: { level: Level }) {
-  return <span className={`lv ${level}`}>{level}</span>;
+  return <span className={`lv ${level}`} title={level}>{LEVEL_LABEL[level]}</span>;
 }
 
 export function BottomNav({ active, liveHref }: { active: "home" | "live" | "players" | "settings"; liveHref?: string }) {
@@ -27,6 +27,12 @@ export function BottomNav({ active, liveHref }: { active: "home" | "live" | "pla
 const TH_MONTH = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const TH_DAY = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
 
+/** Deterministic number format (e.g. 1,234.5) so server and client render the same text. */
+export function baht(n: number) {
+  const [i, f] = (Math.round(n * 100) / 100).toString().split(".");
+  return i.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (f ? "." + f : "");
+}
+
 export function thaiDate(iso: string) {
   const [y, m, d] = iso.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d));
@@ -40,7 +46,7 @@ export function timeRange(start: string | null, end: string | null) {
 }
 
 export function StatusPill({ status }: { status: "scheduled" | "live" | "ended" }) {
-  if (status === "live") return <span className="pill" style={{ background: "#e04848", color: "#fff" }}>● กำลังเล่น</span>;
+  if (status === "live") return <span className="pill" style={{ background: "#111", color: "#fff" }}>● กำลังเล่น</span>;
   if (status === "ended") return <span className="pill" style={{ background: "#eee", color: "#888" }}>จบแล้ว</span>;
   return <span className="pill">นัดไว้</span>;
 }

@@ -31,7 +31,7 @@ async function HomeContent() {
       <div className="top">
         <p>สวัสดี 👋</p>
         <h1>{user.display_name ?? "ผู้จัดก๊วน"}</h1>
-        {user.role === "super_admin" && <p style={{ marginTop: 6 }}><Link href="/admin" className="pill" style={{ background: "#fff", color: "#0f7a3d" }}>🛡️ Dashboard ผู้ดูแล</Link></p>}
+        {user.role === "super_admin" && <p style={{ marginTop: 6 }}><Link href="/admin" className="pill" >🛡️ Dashboard ผู้ดูแล</Link></p>}
       </div>
       <div className="wrap">
         <Link href="/sessions/new" className="btn" style={{ marginBottom: 16 }}>＋ สร้างก๊วนใหม่</Link>

@@ -1,6 +1,7 @@
 "use client";
+import { baht } from "@/components/ui";
 import { useEffect, useState } from "react";
-import { CourtCard, GamesCard, QueueCard, useNow } from "@/components/court";
+import { ConfirmEnd, CourtCard, GamesCard, QueueCard, useNow, WaitingBox } from "@/components/court";
 import { Lv, thaiDate, timeRange } from "@/components/ui";
 import type { SessionInfo, SessionState } from "@/lib/types";
 
@@ -11,6 +12,24 @@ export default function PublicView({ code, initial }: { code: string; initial: P
   const [st, setSt] = useState(initial);
   const [online, setOnline] = useState(true);
   const now = useNow(initial.serverTime);
+  const [endCourt, setEndCourt] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState("");
+  async function endGame(matchId: string) {
+    setBusy(true);
+    try {
+      const r = await fetch(`/api/public/${code}/end`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ matchId }) });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error ?? "เกิดข้อผิดพลาด");
+      setSt(data.state as PublicState);
+      setToast(data.ended ? "จบเกมแล้ว คู่ถัดไปเข้าคอร์ท" : "เกมนี้จบไปแล้ว");
+    } catch (e) {
+      setToast((e as Error).message);
+    } finally {
+      setBusy(false);
+      setTimeout(() => setToast(""), 2500);
+    }
+  }
   useEffect(() => {
     let stop = false;
     const tick = async () => {
@@ -38,14 +57,14 @@ export default function PublicView({ code, initial }: { code: string; initial: P
   const s = st.session;
   return (
     <>
-      <div className="top" style={{ background: "linear-gradient(135deg,#123d27,#0f7a3d)" }}>
-        <p>👀 ดูอย่างเดียว · {online ? "อัปเดตสด" : "ออฟไลน์ กำลังลองใหม่…"}</p>
+      <div className="top">
+        <p>👀 ดูอย่างเดียว · กดจบเกมได้ · {online ? "อัปเดตสด" : "ออฟไลน์ กำลังลองใหม่…"}</p>
         <h1>{s.name}</h1>
         <p>{[s.location, `${thaiDate(s.play_date)} ${timeRange(s.start_time, s.end_time)}`].filter(Boolean).join(" · ")}</p>
       </div>
       <div className="wrap" style={{ paddingBottom: 30 }}>
         <div className="card row">
-          <b>ค่าใช้จ่าย คนละ {st.perPerson.toLocaleString("th-TH")} บาท</b>
+          <b>ค่าใช้จ่าย คนละ {baht(st.perPerson)} บาท</b>
           <span className="mut">{st.headcount} คน</span>
         </div>
         {s.status === "scheduled" && (
@@ -58,8 +77,16 @@ export default function PublicView({ code, initial }: { code: string; initial: P
           </div>
         )}
         {s.status === "ended" && <div className="card"><b>ก๊วนนี้จบแล้ว</b><p className="mut">เล่นทั้งหมด {st.gamesFinished} เกม</p></div>}
-        {s.status === "live" && st.courts.map((c) => <CourtCard key={c.courtNo} court={c} now={now} />)}
-        {s.status === "live" && <QueueCard queue={st.queue} now={now} />}
+        {s.status === "live" &&
+          st.courts.map((c) => (
+            <CourtCard key={c.courtNo} court={c} emptyText="คอร์ทว่าง · รอผู้จัดจัดคู่" waitingBox={<WaitingBox court={c} />}>
+              {c.match && !c.match.started && <p className="mut" style={{ marginTop: 8 }}>รอผู้จัดกดเริ่มเกม</p>}
+              {c.match?.started && (
+                <button className="btn red" style={{ marginTop: 12 }} disabled={busy} onClick={() => setEndCourt(c.courtNo)}>จบเกม</button>
+              )}
+            </CourtCard>
+          ))}
+        {s.status === "live" && <QueueCard queue={st.queue} nextAuto={st.nextAuto} now={now} />}
         {s.status === "live" && st.resting.length > 0 && (
           <div className="card">
             <b>พักอยู่</b>
@@ -68,6 +95,21 @@ export default function PublicView({ code, initial }: { code: string; initial: P
         )}
         {s.status !== "scheduled" && <GamesCard players={st.players} />}
       </div>
+      {endCourt !== null && st.courts[endCourt - 1]?.match?.started && (
+        <ConfirmEnd
+          court={st.courts[endCourt - 1]}
+          nextAuto={st.nextAuto}
+          players={st.players}
+          busy={busy}
+          onCancel={() => setEndCourt(null)}
+          onConfirm={() => {
+            const m = st.courts[endCourt - 1].match!;
+            setEndCourt(null);
+            endGame(m.id);
+          }}
+        />
+      )}
+      {toast && <div className="toast">{toast}</div>}
     </>
   );
 }

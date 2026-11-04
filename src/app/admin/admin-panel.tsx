@@ -25,11 +25,17 @@ const ACTION_TH: Record<string, string> = {
   cleanup: "ล้างประวัติเก่า",
 };
 
-const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "short" }) : "-");
+// Format in Bangkok time by hand so server and browser render the exact same string.
+const fmt = (iso: string | null) => {
+  if (!iso) return "-";
+  const d = new Date(new Date(iso).getTime() + 7 * 3600_000);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getUTCDate())}/${p(d.getUTCMonth() + 1)}/${String(d.getUTCFullYear() + 543).slice(2)} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+};
 
 function Avatar({ url }: { url: string | null }) {
   // eslint-disable-next-line @next/next/no-img-element
-  return url ? <img src={url} alt="" width={36} height={36} style={{ borderRadius: "50%", flex: "none" }} /> : <div style={{ width: 36, height: 36, borderRadius: "50%", background: "#e3f4ea", display: "grid", placeItems: "center", flex: "none" }}>🙂</div>;
+  return url ? <img src={url} alt="" width={36} height={36} style={{ borderRadius: "50%", flex: "none" }} /> : <div style={{ width: 36, height: 36, borderRadius: "50%", background: "#f0ece2", display: "grid", placeItems: "center", flex: "none" }}>🙂</div>;
 }
 
 export default function AdminPanel(props: {
@@ -70,15 +76,15 @@ export default function AdminPanel(props: {
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 12 }}>
         <div className="stat"><b>{stats.organizers}</b><span className="mut">ผู้จัดก๊วน</span></div>
         <div className="stat"><b>{stats.sessions}</b><span className="mut">ก๊วนทั้งหมด</span></div>
-        <div className="stat"><b style={{ color: "#e04848" }}>{stats.live}</b><span className="mut">กำลังเล่นตอนนี้</span></div>
+        <div className="stat"><b style={{ color: "#b8322a" }}>{stats.live}</b><span className="mut">กำลังเล่นตอนนี้</span></div>
         <div className="stat"><b>{stats.playersMonth}</b><span className="mut">ผู้เล่นเดือนนี้</span></div>
         <div className="stat" style={{ gridColumn: "span 2" }}><b>{stats.gamesMonth}</b><span className="mut">เกมที่เล่นเดือนนี้</span></div>
       </div>
 
       <div className="card">
         <div className="row"><b>พื้นที่ฐานข้อมูล</b><span className="mut">{(stats.dbBytes / 1024 / 1024).toFixed(1)} / 500 MB</span></div>
-        <div className="bar" style={{ marginTop: 8 }}><div style={{ width: `${Math.min(100, stats.dbPct)}%`, background: warn ? "#e04848" : undefined }} /></div>
-        <p className="mut" style={{ marginTop: 6 }}>{stats.dbPct}% ของโควต้าฟรี {warn && <b style={{ color: "#e04848" }}>⚠️ ใกล้เต็ม ควรล้างประวัติเก่า</b>}</p>
+        <div className="bar" style={{ marginTop: 8 }}><div style={{ width: `${Math.min(100, stats.dbPct)}%`, background: warn ? "#b8322a" : undefined }} /></div>
+        <p className="mut" style={{ marginTop: 6 }}>{stats.dbPct}% ของโควต้าฟรี {warn && <b style={{ color: "#b8322a" }}>⚠️ ใกล้เต็ม ควรล้างประวัติเก่า</b>}</p>
         <button className="btn sm ghost" style={{ marginTop: 8 }} disabled={busy} onClick={() => run({ type: "cleanup" }, "ลบประวัติเกมที่เก่ากว่า 6 เดือน?")}>🧹 ล้างประวัติเกมเก่ากว่า 6 เดือน</button>
       </div>
 

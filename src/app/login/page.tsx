@@ -25,17 +25,18 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ er
 
 function LoginShell({ notice }: { notice?: ReactNode }) {
   return (
-    <div style={{ minHeight: "100dvh", background: "linear-gradient(160deg,#0f7a3d,#1fb866)", color: "#fff", padding: "100px 28px 40px", textAlign: "center" }}>
-      <div style={{ fontSize: 84 }}>🏸</div>
-      <h1 style={{ fontSize: 32, marginTop: 10, fontWeight: 800 }}>ก๊วนแบด</h1>
-      <p style={{ opacity: 0.9, margin: "8px 0 48px" }}>สุ่มคู่ตีแบดให้สมดุล จัดคิวอัตโนมัติ</p>
-      <div style={{ background: "#fff", color: "#16301f", borderRadius: 24, padding: 24, textAlign: "left" }}>
+    <div style={{ minHeight: "100dvh", background: "#faf8f3", color: "#111", padding: "56px 28px 40px", textAlign: "center" }}>
+      <img src="/logo.jpg" alt="ก๊วนจอนนี่ Jonny's Gang Badminton Club" width={230} height={230} style={{ width: 230, height: 230, objectFit: "cover", borderRadius: "50%", border: "3px solid #111", boxShadow: "6px 6px 0 #c9a227", background: "#fff", margin: "0 auto", display: "block" }} />
+      <h1 className="brand" style={{ fontSize: 34, marginTop: 14, fontWeight: 800 }}>ก๊วนจอนนี่</h1>
+      <p className="brand" style={{ fontWeight: 600, letterSpacing: 3, fontSize: 13 }}>JONNY&apos;S GANG · BADMINTON CLUB</p>
+      <p style={{ margin: "8px 0 28px" }}>สุ่มคู่ตีแบดให้สมดุล จัดคิวอัตโนมัติ</p>
+      <div style={{ background: "#fff", color: "#111", border: "2px solid #111", borderRadius: 6, boxShadow: "5px 5px 0 #111", padding: 24, textAlign: "left" }}>
         {notice}
         <p style={{ fontWeight: 700, marginBottom: 6 }}>สำหรับผู้จัดก๊วน</p>
         <p className="mut" style={{ marginBottom: 18 }}>เข้าสู่ระบบเพื่อสร้างและจัดการก๊วนของคุณ</p>
         <a className="btn line" href="/api/auth/line/login">💬&nbsp; เข้าสู่ระบบด้วย LINE</a>
       </div>
-      <p style={{ marginTop: 40, fontSize: 13, opacity: 0.85 }}>ผู้เล่นทั่วไป เปิดลิงก์ที่ผู้จัดแชร์ได้เลย ไม่ต้องล็อกอิน</p>
+      <p style={{ marginTop: 28, fontSize: 13 }}>ผู้เล่นทั่วไป เปิดลิงก์ที่ผู้จัดแชร์ได้เลย ไม่ต้องล็อกอิน</p>
     </div>
   );
 }

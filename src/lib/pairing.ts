@@ -138,3 +138,69 @@ export function perPersonCost(totalPrice: number, headcount: number): number {
   if (headcount <= 0 || totalPrice <= 0) return 0;
   return Math.ceil(totalPrice / headcount);
 }
+
+/** A waiting team the organizer arranged for one court. May be incomplete after someone rested or left. */
+export interface Reservation {
+  teamA: string[];
+  teamB: string[];
+}
+
+/** Next 4 the system would auto-pick: queue order, skipping anyone reserved for a court. */
+export function nextAutoFour<T extends QueuePlayer>(players: T[], reserved: Set<string>): T[] | null {
+  return selectNextFour(players.filter((p) => !reserved.has(p.playerId)));
+}
+
+function scoreTeams(teamA: string[], teamB: string[], levelOf: Map<string, Level>, history: History): Split {
+  const pts = (ids: string[]) => ids.reduce((a, id) => a + LEVEL_POINTS[levelOf.get(id)!], 0);
+  const sumA = pts(teamA);
+  const sumB = pts(teamB);
+  let opponentRepeats = 0;
+  for (const a of teamA) for (const b of teamB) opponentRepeats += history.opponents.get(pairKey(a, b)) ?? 0;
+  return {
+    teamA: teamA as [string, string],
+    teamB: teamB as [string, string],
+    sumA,
+    sumB,
+    diff: Math.abs(sumA - sumB),
+    partnerRepeats: (history.partners.get(pairKey(teamA[0], teamA[1])) ?? 0) + (history.partners.get(pairKey(teamB[0], teamB[1])) ?? 0),
+    opponentRepeats,
+  };
+}
+
+function permutations<T>(xs: T[]): T[][] {
+  if (xs.length <= 1) return [xs];
+  return xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map((rest) => [x, ...rest]));
+}
+
+/**
+ * Who goes on a court next.
+ *  - A complete reservation is used as arranged.
+ *  - An incomplete one keeps its players on their sides and fills the gaps from the queue (best balance).
+ *  - No reservation: next balanced 4 from the queue. Players reserved for any court are never auto-picked.
+ * Returns null when there are not enough people.
+ */
+export function pickForCourt<T extends QueuePlayer>(
+  players: T[],
+  reserved: Set<string>,
+  reservation: Reservation | null,
+  history: History,
+  rng?: () => number,
+): Split | null {
+  const levelOf = new Map(players.map((p) => [p.playerId, p.level]));
+  const waiting = new Set(players.filter((p) => p.status === "waiting").map((p) => p.playerId));
+  const keepA = (reservation?.teamA ?? []).filter((id) => waiting.has(id)).slice(0, 2);
+  const keepB = (reservation?.teamB ?? []).filter((id) => waiting.has(id)).slice(0, 2);
+  if (!keepA.length && !keepB.length) return makeMatch(players.filter((p) => !reserved.has(p.playerId)), history, rng);
+  if (keepA.length === 2 && keepB.length === 2) return scoreTeams(keepA, keepB, levelOf, history);
+  const need = 4 - keepA.length - keepB.length;
+  const fill = sortQueue(players.filter((p) => !reserved.has(p.playerId))).slice(0, need);
+  if (fill.length < need) return null;
+  const slots: ("A" | "B")[] = [...Array(2 - keepA.length).fill("A"), ...Array(2 - keepB.length).fill("B")];
+  const options = permutations(fill.map((p) => p.playerId)).map((perm) => {
+    const a = [...keepA];
+    const b = [...keepB];
+    perm.forEach((id, i) => (slots[i] === "A" ? a : b).push(id));
+    return scoreTeams(a, b, levelOf, history);
+  });
+  return rankSplits(options, rng)[0];
+}

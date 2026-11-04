@@ -22,7 +22,7 @@ async function SettingsContent() {
             // eslint-disable-next-line @next/next/no-img-element
             <img src={user.picture_url} alt="" width={52} height={52} style={{ borderRadius: "50%" }} />
           ) : (
-            <div style={{ width: 52, height: 52, borderRadius: "50%", background: "#e3f4ea", display: "grid", placeItems: "center", fontSize: 24 }}>🙂</div>
+            <div style={{ width: 52, height: 52, borderRadius: "50%", background: "#f0ece2", display: "grid", placeItems: "center", fontSize: 24 }}>🙂</div>
           )}
           <div>
             <b>{user.display_name ?? "-"}</b>

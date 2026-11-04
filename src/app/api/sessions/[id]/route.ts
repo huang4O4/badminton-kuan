@@ -41,6 +41,27 @@ export async function POST(req: Request, { params }: Ctx) {
       case "end_match":
         await engine.endMatch(id, String(b.matchId));
         break;
+      case "deal":
+        await engine.dealCourt(id, Number(b.court));
+        break;
+      case "start_game":
+        await engine.startGame(id, String(b.matchId));
+        break;
+      case "cancel_game":
+        await engine.cancelGame(id, String(b.matchId));
+        break;
+      case "auto_start":
+        await engine.setAutoStart(id, Boolean(b.on));
+        break;
+      case "reserve":
+        await engine.reserveCourt(id, Number(b.court), b.playerIds);
+        break;
+      case "reserve_reroll":
+        await engine.rerollReservation(id, Number(b.court));
+        break;
+      case "reserve_clear":
+        await engine.clearReservation(id, Number(b.court));
+        break;
       case "reroll":
         await engine.rerollCourt(id, String(b.matchId));
         break;

@@ -8,12 +8,12 @@ type P = { params: Promise<{ code: string }> };
 
 export async function generateMetadata({ params }: P): Promise<Metadata> {
   const st = await stateByShareCode((await params).code);
-  return { title: st ? `${st.session.name} · ก๊วนแบด` : "ก๊วนแบด", robots: { index: false } };
+  return { title: st ? `${st.session.name} · ก๊วนจอนนี่` : "ก๊วนจอนนี่", robots: { index: false } };
 }
 
 export default function SharePage({ params }: P) {
   return (
-    <Suspense fallback={<div className="top"><h1>ก๊วนแบด</h1></div>}>
+    <Suspense fallback={<div className="top"><h1>ก๊วนจอนนี่</h1></div>}>
       <ShareContent params={params} />
     </Suspense>
   );
