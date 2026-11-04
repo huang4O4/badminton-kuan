@@ -127,62 +127,57 @@ async function setSP(spId: string, patch: Row) {
   check(await db().from("session_players").update(patch).eq("id", spId));
 }
 
-/** Put the next balanced 4 on every empty court. */
+const BUSY = "สถานะผู้เล่นเปลี่ยนไปแล้ว ลองใหม่อีกครั้ง";
+
+/** Update only if the player is still in one of `from` statuses; throws 409 when someone else got there first. */
+async function setSPIf(spId: string, from: SessionPlayerView["status"][], patch: Row) {
+  const rows = check(await db().from("session_players").update(patch).eq("id", spId).in("status", from).select("id")) as Row[];
+  if (!rows.length) throw new HttpError(409, BUSY);
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function assertId(id: string) {
+  if (!UUID.test(id)) throw new HttpError(400, "bad id");
+}
+
+/**
+ * Put the next balanced 4 on every empty court.
+ * The pick happens here, but each claim goes through the claim_match RPC, which locks the session and
+ * refuses if the court is taken or any of the 4 stopped waiting. On a refusal, re-read and pick again.
+ */
 export async function fillCourts(sessionId: string) {
-  const s = check(await db().from("sessions").select("courts,status").eq("id", sessionId).single()) as Row;
-  if (s.status !== "live") return;
-  const [players, live, history] = await Promise.all([loadPlayers(sessionId), loadLiveMatches(sessionId), loadHistory(sessionId)]);
-  const pool = players.map(toQueue);
-  const busy = new Set(live.map((m) => m.court_no));
-  for (let court = 1; court <= (s.courts as number); court++) {
-    if (busy.has(court)) continue;
-    const split = makeMatch(pool, buildHistory(history));
-    if (!split) break;
-    const ins = await db().from("matches").insert({ session_id: sessionId, court_no: court, status: "playing" }).select("id").single();
-    if (ins.error) {
-      // another request already filled this court
-      if (ins.error.message.includes("matches_one_live_per_court")) continue;
-      throw new Error(ins.error.message);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const [sRes, players, live, history] = await Promise.all([
+      db().from("sessions").select("courts,status").eq("id", sessionId).single(),
+      loadPlayers(sessionId),
+      loadLiveMatches(sessionId),
+      loadHistory(sessionId),
+    ]);
+    const s = check(sRes) as Row;
+    if (s.status !== "live") return;
+    const pool = players.map(toQueue);
+    const busy = new Set(live.map((m) => m.court_no));
+    let conflict = false;
+    for (let court = 1; court <= (s.courts as number); court++) {
+      if (busy.has(court)) continue;
+      const split = makeMatch(pool, buildHistory(history));
+      if (!split) return;
+      const matchId = check(
+        await db().rpc("claim_match", { p_session: sessionId, p_court: court, p_team_a: split.teamA, p_team_b: split.teamB }),
+      ) as string | null;
+      if (!matchId) {
+        conflict = true;
+        break;
+      }
+      for (const pid of [...split.teamA, ...split.teamB]) pool.find((x) => x.playerId === pid)!.status = "playing";
     }
-    const matchId = (ins.data as Row).id as string;
-    check(
-      await db().from("match_players").insert([
-        ...split.teamA.map((player_id) => ({ match_id: matchId, player_id, team: "A" })),
-        ...split.teamB.map((player_id) => ({ match_id: matchId, player_id, team: "B" })),
-      ]),
-    );
-    for (const pid of [...split.teamA, ...split.teamB]) {
-      const q = pool.find((x) => x.playerId === pid)!;
-      q.status = "playing";
-      await setSP(q.spId, { status: "playing" });
-    }
+    if (!conflict) return;
   }
 }
 
 async function finishMatch(sessionId: string, matchId: string, status: "finished" | "cancelled") {
-  const upd = check(
-    await db()
-      .from("matches")
-      .update({ status, ended_at: new Date().toISOString() })
-      .eq("id", matchId)
-      .eq("session_id", sessionId)
-      .eq("status", "playing")
-      .select("id,match_players(player_id)"),
-  ) as { id: string; match_players: { player_id: string }[] }[];
-  if (!upd.length) return false; // already ended (double tap)
-  const pids = upd[0].match_players.map((x) => x.player_id);
-  const players = await loadPlayers(sessionId);
-  const now = Date.now();
-  // stagger by ms so order within the 4 is stable
-  let i = 0;
-  for (const p of players.filter((x) => pids.includes(x.playerId))) {
-    await setSP(p.id, {
-      status: p.status === "playing" ? "waiting" : p.status,
-      games_played: status === "finished" ? p.gamesPlayed + 1 : p.gamesPlayed,
-      queued_at: status === "finished" ? new Date(now + i++).toISOString() : p.queuedAt,
-    });
-  }
-  return true;
+  assertId(matchId);
+  return check(await db().rpc("finish_match", { p_session: sessionId, p_match: matchId, p_status: status })) as boolean;
 }
 
 export async function endMatch(sessionId: string, matchId: string) {
@@ -191,6 +186,7 @@ export async function endMatch(sessionId: string, matchId: string) {
 }
 
 export async function rerollCourt(sessionId: string, matchId: string) {
+  assertId(matchId);
   const live = (await loadLiveMatches(sessionId)).find((m) => m.id === matchId);
   if (!live) throw new HttpError(404, "ไม่พบเกมนี้");
   const players = await loadPlayers(sessionId);
@@ -209,6 +205,7 @@ export async function rerollCourt(sessionId: string, matchId: string) {
 
 /** Swap a player on court with another player on the same court (switch teams) or with someone waiting/resting. */
 export async function swapPlayer(sessionId: string, matchId: string, outPlayerId: string, inPlayerId: string) {
+  [matchId, outPlayerId, inPlayerId].forEach(assertId);
   const live = (await loadLiveMatches(sessionId)).find((m) => m.id === matchId);
   if (!live) throw new HttpError(404, "ไม่พบเกมนี้");
   const outMp = live.match_players.find((x) => x.player_id === outPlayerId);
@@ -224,8 +221,14 @@ export async function swapPlayer(sessionId: string, matchId: string, outPlayerId
   const pin = players.find((x) => x.playerId === inPlayerId);
   const pout = players.find((x) => x.playerId === outPlayerId);
   if (!pin || !pout || (pin.status !== "waiting" && pin.status !== "resting")) throw new HttpError(400, "เลือกได้เฉพาะคนที่รอคิวหรือพักอยู่");
-  check(await db().from("match_players").update({ player_id: inPlayerId }).eq("match_id", matchId).eq("player_id", outPlayerId));
-  await setSP(pin.id, { status: "playing" });
+  await setSPIf(pin.id, ["waiting", "resting"], { status: "playing" });
+  const moved = check(
+    await db().from("match_players").update({ player_id: inPlayerId }).eq("match_id", matchId).eq("player_id", outPlayerId).select("player_id"),
+  ) as Row[];
+  if (!moved.length) {
+    await setSP(pin.id, { status: pin.status, queued_at: pin.queuedAt }); // undo, match changed under us
+    throw new HttpError(409, BUSY);
+  }
   // the one swapped out takes the incoming player's place in the queue
   await setSP(pout.id, { status: "waiting", queued_at: pin.status === "waiting" ? pin.queuedAt : new Date().toISOString() });
 }
@@ -234,9 +237,9 @@ export async function setResting(sessionId: string, spId: string, resting: boole
   const p = (await loadPlayers(sessionId)).find((x) => x.id === spId);
   if (!p) throw new HttpError(404, "ไม่พบผู้เล่น");
   if (p.status === "playing") throw new HttpError(400, "ผู้เล่นกำลังเล่นอยู่ รอจบเกมก่อน");
-  if (resting) await setSP(spId, { status: "resting" });
+  if (resting) await setSPIf(spId, ["waiting", "resting"], { status: "resting" });
   else {
-    await setSP(spId, { status: "waiting", queued_at: new Date().toISOString() });
+    await setSPIf(spId, ["resting", "waiting"], { status: "waiting", queued_at: new Date().toISOString() });
     await fillCourts(sessionId);
   }
 }
@@ -253,12 +256,13 @@ export async function removeFromSession(sessionId: string, spId: string) {
   const p = (await loadPlayers(sessionId)).find((x) => x.id === spId);
   if (!p) throw new HttpError(404, "ไม่พบผู้เล่น");
   if (p.status === "playing") throw new HttpError(400, "ผู้เล่นกำลังเล่นอยู่ รอจบเกมก่อน");
-  if (p.gamesPlayed === 0) check(await db().from("session_players").delete().eq("id", spId));
-  else await setSP(spId, { status: "left" }); // played already -> still counts for cost split
+  if (p.gamesPlayed === 0) check(await db().from("session_players").delete().eq("id", spId).neq("status", "playing"));
+  else await setSPIf(spId, ["waiting", "resting", "left"], { status: "left" }); // played already -> still counts for cost split
 }
 
 export async function rejoin(sessionId: string, spId: string) {
-  await setSP(spId, { status: "waiting", queued_at: new Date().toISOString() });
+  assertId(spId);
+  await setSPIf(spId, ["left", "resting"], { status: "waiting", queued_at: new Date().toISOString() });
   await fillCourts(sessionId);
 }
 

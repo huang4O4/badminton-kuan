@@ -1,5 +1,6 @@
 import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import ws from "ws";
 import { env } from "./env";
 
 let client: SupabaseClient | null = null;
@@ -9,6 +10,9 @@ export function db(): SupabaseClient {
   if (!client) {
     client = createClient(env.supabaseUrl, env.serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
+      // Node < 22 has no global WebSocket and supabase-js throws at construction without one.
+      // v1 never uses Realtime, but the client still builds a RealtimeClient, so hand it `ws`.
+      realtime: globalThis.WebSocket ? undefined : { transport: ws as unknown as typeof WebSocket },
     });
   }
   return client;
