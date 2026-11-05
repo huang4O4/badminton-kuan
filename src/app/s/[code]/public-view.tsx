@@ -3,6 +3,7 @@ import { baht } from "@/components/ui";
 import { useEffect, useState } from "react";
 import { ConfirmEnd, CourtCard, GamesCard, QueueCard, useNow, WaitingBox } from "@/components/court";
 import { Lv, thaiDate, timeRange } from "@/components/ui";
+import Splash from "@/components/splash";
 import type { SessionInfo, SessionState } from "@/lib/types";
 
 type PublicState = Omit<SessionState, "session"> & { session: Omit<SessionInfo, "id"> };
@@ -57,6 +58,7 @@ export default function PublicView({ code, initial }: { code: string; initial: P
   const s = st.session;
   return (
     <>
+      <Splash code={code} />
       <div className="top">
         <p>👀 ดูอย่างเดียว · กดจบเกมได้ · {online ? "อัปเดตสด" : "ออฟไลน์ กำลังลองใหม่…"}</p>
         <h1>{s.name}</h1>
@@ -80,7 +82,13 @@ export default function PublicView({ code, initial }: { code: string; initial: P
         {s.status === "live" &&
           st.courts.map((c) => (
             <CourtCard key={c.courtNo} court={c} emptyText="คอร์ทว่าง · รอผู้จัดจัดคู่" waitingBox={<WaitingBox court={c} />}>
-              {c.match && !c.match.started && <p className="mut" style={{ marginTop: 8 }}>รอผู้จัดกดเริ่มเกม</p>}
+              {c.match && !c.match.started && (
+                <p className="mut" style={{ marginTop: 8 }}>
+                  {c.match.busy.length
+                    ? `⏳ รอ ${c.match.busy.map((b) => st.players.find((p) => p.playerId === b.playerId)?.nickname ?? "?").join(", ")} เล่นจบก่อนเริ่มเกม`
+                    : "รอผู้จัดกดเริ่มเกม"}
+                </p>
+              )}
               {c.match?.started && (
                 <button className="btn red" style={{ marginTop: 12 }} disabled={busy} onClick={() => setEndCourt(c.courtNo)}>จบเกม</button>
               )}

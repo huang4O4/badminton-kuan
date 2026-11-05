@@ -1,6 +1,7 @@
 import { Suspense, type ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
+import { BrandLogo } from "@/components/brand";
 
 const ERRORS: Record<string, string> = {
   not_allowed: "บัญชี LINE นี้ยังไม่ได้รับสิทธิ์เป็นผู้จัดก๊วน ส่งคำขอให้ผู้ดูแลแล้ว รอการอนุมัติ",
@@ -26,7 +27,7 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ er
 function LoginShell({ notice }: { notice?: ReactNode }) {
   return (
     <div style={{ minHeight: "100dvh", background: "#faf8f3", color: "#111", padding: "56px 28px 40px", textAlign: "center" }}>
-      <img src="/logo.jpg" alt="ก๊วนจอนนี่ Jonny's Gang Badminton Club" width={230} height={230} style={{ width: 230, height: 230, objectFit: "cover", borderRadius: "50%", border: "3px solid #111", boxShadow: "6px 6px 0 #c9a227", background: "#fff", margin: "0 auto", display: "block" }} />
+      <BrandLogo />
       <h1 className="brand" style={{ fontSize: 34, marginTop: 14, fontWeight: 800 }}>ก๊วนจอนนี่</h1>
       <p className="brand" style={{ fontWeight: 600, letterSpacing: 3, fontSize: 13 }}>JONNY&apos;S GANG · BADMINTON CLUB</p>
       <p style={{ margin: "8px 0 28px" }}>สุ่มคู่ตีแบดให้สมดุล จัดคิวอัตโนมัติ</p>

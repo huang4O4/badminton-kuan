@@ -53,7 +53,15 @@ export function useLongPress(onLong: () => void, ms = 500) {
   };
 }
 
-function Team({ label, side, players, slots = 2, onTap, selected }: { label: string; side: "a" | "b"; players: SessionPlayerView[]; slots?: number; onTap?: (p: SessionPlayerView) => void; selected?: string | null }) {
+type Busy = { playerId: string; courtNo: number }[];
+
+/** "ยังเล่นคอร์ท N" next to a name that is still in a game on another court. */
+function BusyTag({ playerId, busy }: { playerId: string; busy?: Busy }) {
+  const b = busy?.find((x) => x.playerId === playerId);
+  return b ? <span className="busy-tag">ยังเล่นคอร์ท {b.courtNo}</span> : null;
+}
+
+function Team({ label, side, players, slots = 2, onTap, selected, busy }: { label: string; side: "a" | "b"; players: SessionPlayerView[]; slots?: number; onTap?: (p: SessionPlayerView) => void; selected?: string | null; busy?: Busy }) {
   const empty = Math.max(0, slots - players.length);
   return (
     <div className={`team ${side}`}>
@@ -62,10 +70,10 @@ function Team({ label, side, players, slots = 2, onTap, selected }: { label: str
         onTap ? (
           <button key={p.playerId} className={`pl${selected === p.playerId ? " sel" : ""}`} onClick={() => onTap(p)}>
             <span className="nm">{p.nickname}</span>
-            <span className="rt"><Lv level={p.level} /><span className="edit">✎</span></span>
+            <span className="rt"><BusyTag playerId={p.playerId} busy={busy} /><Lv level={p.level} /><span className="edit">✎</span></span>
           </button>
         ) : (
-          <div key={p.playerId} className="pl"><span className="nm">{p.nickname}</span><Lv level={p.level} /></div>
+          <div key={p.playerId} className="pl"><span className="nm">{p.nickname}</span><span className="rt"><BusyTag playerId={p.playerId} busy={busy} /><Lv level={p.level} /></span></div>
         ),
       )}
       {Array.from({ length: empty }, (_, i) => (
@@ -76,12 +84,12 @@ function Team({ label, side, players, slots = 2, onTap, selected }: { label: str
   );
 }
 
-export function Teams({ teamA, teamB, onTap, selected }: { teamA: SessionPlayerView[]; teamB: SessionPlayerView[]; onTap?: (p: SessionPlayerView) => void; selected?: string | null }) {
+export function Teams({ teamA, teamB, onTap, selected, busy }: { teamA: SessionPlayerView[]; teamB: SessionPlayerView[]; onTap?: (p: SessionPlayerView) => void; selected?: string | null; busy?: Busy }) {
   return (
     <div className="teams">
-      <Team label="ทีม A" side="a" players={teamA} onTap={onTap} selected={selected} />
+      <Team label="ทีม A" side="a" players={teamA} onTap={onTap} selected={selected} busy={busy} />
       <div className="vsw"><span className="vs">VS</span></div>
-      <Team label="ทีม B" side="b" players={teamB} onTap={onTap} selected={selected} />
+      <Team label="ทีม B" side="b" players={teamB} onTap={onTap} selected={selected} busy={busy} />
     </div>
   );
 }
@@ -104,7 +112,7 @@ export function CourtCard({ court, onTapPlayer, emptyText, children, waitingBox 
         <b>คอร์ท {court.courtNo}</b>
         <StateBadge court={court} />
       </div>
-      {m ? <Teams teamA={m.teamA} teamB={m.teamB} onTap={!m.started ? onTapPlayer : undefined} /> : <div className="empty">{emptyText}</div>}
+      {m ? <Teams teamA={m.teamA} teamB={m.teamB} onTap={!m.started ? onTapPlayer : undefined} busy={m.busy} /> : <div className="empty">{emptyText}</div>}
       {children}
       {waitingBox}
     </div>
@@ -129,7 +137,7 @@ export function WaitingBox({ court, onEdit, onReroll, onClear, busy }: { court: 
         <b style={{ fontSize: 13 }}>📌 คู่ถัดไปคอร์ท {court.courtNo}</b>
         {n < 4 ? <span className="pill" style={{ background: "#111", color: "#fff" }}>ไม่ครบ {n}/4</span> : <span className="mut">ลงต่อเมื่อเกมนี้จบ</span>}
       </div>
-      <Teams teamA={w.teamA} teamB={w.teamB} />
+      <Teams teamA={w.teamA} teamB={w.teamB} busy={w.busy} />
       {n < 4 && <p className="mut" style={{ marginTop: 6 }}>มีคนพัก/ออก · ตอนลงคอร์ท ระบบจะเติมจากคิวให้ หรือแก้ทีมเอง</p>}
       {onEdit && (
         <div className="row" style={{ marginTop: 8, gap: 8 }}>
@@ -149,7 +157,7 @@ function QueueRow({ p, i, now, onMenu, highlight }: { p: SessionPlayerView; i: n
       {i !== null ? <i>{i}</i> : <i className="pin">📌</i>}
       <Lv level={p.level} />
       <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{p.nickname}</span>
-      {p.reservedCourt ? <span className="pill">ทีมรอคอร์ท {p.reservedCourt}</span> : <span className="mut">เล่น {p.gamesPlayed} เกม · รอ {waitMin(p.queuedAt, now)} น.</span>}
+      {p.reservedCourt ? <span className="pill">ทีมรอคอร์ท {p.reservedCourt}</span> : <span className="mut">เล่น {p.gamesPlayed} เกม</span>}
       {onMenu && (
         <button className="x" style={{ color: "#111" }} aria-label="เมนู" onClick={() => onMenu(p)}>⋯</button>
       )}

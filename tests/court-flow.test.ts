@@ -67,7 +67,7 @@ describe("confirm text: who comes in next", () => {
   const court = (waiting: CourtView["waiting"]): CourtView => ({ courtNo: 3, match: null, waiting });
 
   it("names the court's waiting team first", () => {
-    expect(nextUpText(court({ teamA: [players[0], players[1]], teamB: [players[2]] }), ["x"], players)).toBe("ทีมรอคอร์ท 3: เมย์ · แบงค์ · ปุ้ย (ขาด 1 คน ระบบเติมจากคิว)");
+    expect(nextUpText(court({ teamA: [players[0], players[1]], teamB: [players[2]], busy: [] }), ["x"], players)).toBe("ทีมรอคอร์ท 3: เมย์ · แบงค์ · ปุ้ย (ขาด 1 คน ระบบเติมจากคิว)");
   });
   it("otherwise names the next auto pick", () => {
     expect(nextUpText(court(null), ["a", "b", "c", "d"], players)).toBe("คู่ถัดไป: เมย์ · แบงค์ · ปุ้ย · โอ๊ต");

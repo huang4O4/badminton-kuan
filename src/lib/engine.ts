@@ -3,6 +3,8 @@ import { db } from "./db";
 import { HttpError, type Organizer } from "./auth";
 import { isLevel, type Level } from "./levels";
 import { bestSplit, buildHistory, nextAutoFour, perPersonCost, pickForCourt, rerollSplit, sortQueue, type PastMatch, type QueuePlayer, type Reservation } from "./pairing";
+import { requeueAtStart } from "./queue-reset";
+import { busyInMatch, canReserve, eligibleForCourt, startedCourtOf } from "./reservations";
 import type { CourtView, SessionInfo, SessionPlayerView, SessionState } from "./types";
 
 const SESSION_COLS = "id,organizer_id,name,play_date,start_time,end_time,location,courts,total_price,share_code,status,auto_start,updated_at";
@@ -101,6 +103,7 @@ export async function buildState(sessionRow: Row): Promise<SessionState> {
   const byPid = new Map(players.map((p) => [p.playerId, p]));
   const pick = (ids: string[]) => ids.map((id) => byPid.get(id)!).filter(Boolean);
   const courtsN = sessionRow.courts as number;
+  const onStarted = startedCourtOf(live);
   const courts: CourtView[] = [];
   const maxCourt = Math.max(courtsN, ...live.map((m) => m.court_no));
   for (let c = 1; c <= maxCourt; c++) {
@@ -113,11 +116,12 @@ export async function buildState(sessionRow: Row): Promise<SessionState> {
             id: m.id,
             started: m.started !== false,
             startedAt: m.started_at,
+            busy: busyInMatch(live, m.id),
             teamA: pick(m.match_players.filter((x) => x.team === "A").map((x) => x.player_id)),
             teamB: pick(m.match_players.filter((x) => x.team === "B").map((x) => x.player_id)),
           }
         : null,
-      waiting: w ? { teamA: pick(w.teamA), teamB: pick(w.teamB) } : null,
+      waiting: w ? { teamA: pick(w.teamA), teamB: pick(w.teamB), busy: [...w.teamA, ...w.teamB].filter((id) => onStarted.has(id)).map((id) => ({ playerId: id, courtNo: onStarted.get(id)! })) } : null,
     });
   }
   const queueOrder = sortQueue(players.map(toQueue)).map((q) => byPid.get(q.playerId)!);
@@ -192,15 +196,19 @@ export async function fillCourts(sessionId: string, only?: number[]): Promise<nu
     if (s.status !== "live") return filled;
     const pool = players.map(toQueue);
     const busy = new Set(live.map((m) => m.court_no));
+    const onStarted = startedCourtOf(live);
     const reserved = new Set(res.map((r) => r.player_id));
     const hist = buildHistory(history);
     let conflict = false;
     for (let court = 1; court <= (s.courts as number); court++) {
       if (busy.has(court) || (only && !only.includes(court))) continue;
-      const split = pickForCourt(pool, reserved, reservationOf(res, court), hist);
+      const r = reservationOf(res, court);
+      // this court's own waiting team may hold people still in a started game elsewhere: they go on as รอเริ่ม
+      const split = pickForCourt(eligibleForCourt(pool, r, live), reserved, r, hist);
       if (!split) continue;
+      const anyBusy = [...split.teamA, ...split.teamB].some((pid) => onStarted.has(pid));
       const matchId = check(
-        await db().rpc("claim_court", { p_session: sessionId, p_court: court, p_team_a: split.teamA, p_team_b: split.teamB, p_started: s.auto_start === true }),
+        await db().rpc("claim_court", { p_session: sessionId, p_court: court, p_team_a: split.teamA, p_team_b: split.teamB, p_started: s.auto_start === true && !anyBusy }),
       ) as string | null;
       if (!matchId) {
         conflict = true;
@@ -254,20 +262,12 @@ export async function endMatchByShareCode(code: string, matchId: string) {
   return { ended: await endMatch(s.id as string, matchId) };
 }
 
-/** ▶ เริ่มเกม on a court that is waiting to start. */
+/** ▶ เริ่มเกม on a court that is waiting to start. Refused while one of the 4 is still in a game on another court. */
 export async function startGame(sessionId: string, matchId: string) {
   assertId(matchId);
-  const rows = check(
-    await db()
-      .from("matches")
-      .update({ started: true, started_at: new Date().toISOString() })
-      .eq("id", matchId)
-      .eq("session_id", sessionId)
-      .eq("status", "playing")
-      .eq("started", false)
-      .select("id"),
-  ) as Row[];
-  if (!rows.length) throw new HttpError(409, "เกมนี้เริ่มไปแล้ว หรือคอร์ทเปลี่ยนไปแล้ว");
+  const r = check(await db().rpc("start_game", { p_session: sessionId, p_match: matchId })) as string;
+  if (r === "busy") throw new HttpError(409, "ยังมีคนเล่นอยู่คอร์ทอื่น รอเล่นจบ หรือแตะชื่อเพื่อเปลี่ยน");
+  if (r !== "ok") throw new HttpError(409, "เกมนี้เริ่มไปแล้ว หรือคอร์ทเปลี่ยนไปแล้ว");
 }
 
 /** Take a รอเริ่ม team off the court: they go back to the queue keeping their spot. */
@@ -292,7 +292,7 @@ export async function setAutoStart(sessionId: string, on: boolean) {
   if (on) await fillCourts(sessionId);
 }
 
-/** Arrange the waiting team ("ทีมรอ") for one court from 4 people in the queue; teams balanced like a normal pick. */
+/** Arrange the waiting team ("ทีมรอ") for one court from people in the queue or still in a started game; teams balanced like a normal pick. */
 export async function reserveCourt(sessionId: string, court: number, playerIds: unknown) {
   const c = Math.round(Number(court));
   if (!Array.isArray(playerIds) || playerIds.length !== 4 || new Set(playerIds).size !== 4) throw new HttpError(400, "เลือกให้ครบ 4 คน");
@@ -300,7 +300,8 @@ export async function reserveCourt(sessionId: string, court: number, playerIds: 
   ids.forEach(assertId);
   const [players, res, history] = await Promise.all([loadPlayers(sessionId), loadReservations(sessionId), loadHistory(sessionId)]);
   const four = ids.map((id) => players.find((p) => p.playerId === id));
-  if (four.some((p) => !p || p.status !== "waiting")) throw new HttpError(400, "เลือกได้เฉพาะคนที่รอคิวอยู่");
+  const live = await loadLiveMatches(sessionId);
+  if (four.some((p) => !p || !canReserve(p, live))) throw new HttpError(400, "เลือกได้เฉพาะคนที่รอคิว หรือกำลังเล่นอยู่ (ที่ยังไม่ได้อยู่ในคอร์ทรอเริ่ม)");
   if (res.some((r) => ids.includes(r.player_id) && r.court_no !== c)) throw new HttpError(400, "มีคนที่อยู่ในทีมรอของคอร์ทอื่นแล้ว");
   const split = bestSplit(four.map((p) => ({ playerId: p!.playerId, level: p!.level })), buildHistory(history));
   const ok = check(await db().rpc("set_reservation", { p_session: sessionId, p_court: c, p_team_a: split.teamA, p_team_b: split.teamB })) as boolean;
@@ -368,6 +369,9 @@ export async function swapPlayer(sessionId: string, matchId: string, outPlayerId
     throw new HttpError(409, BUSY);
   }
   await dropReservation(sessionId, inPlayerId);
+  // still in a game on another court (was lined up here from a waiting team): stays there, not back to the queue
+  const stillOnCourt = (await loadLiveMatches(sessionId)).some((m) => m.match_players.some((x) => x.player_id === outPlayerId));
+  if (stillOnCourt) return;
   // the one swapped out takes the incoming player's place in the queue
   await setSP(pout.id, { status: "waiting", queued_at: pin.status === "waiting" ? pin.queuedAt : new Date().toISOString() });
 }
@@ -435,7 +439,12 @@ export async function addToSession(user: Organizer, sessionId: string, input: { 
 }
 
 export async function startSession(sessionId: string) {
-  check(await db().from("sessions").update({ status: "live" }).eq("id", sessionId));
+  // only the scheduled/ended -> live transition resets wait clocks (a double tap on "start" must not)
+  const went = check(await db().from("sessions").update({ status: "live" }).eq("id", sessionId).neq("status", "live").select("id")) as Row[];
+  if (went.length) {
+    const plan = requeueAtStart(await loadPlayers(sessionId), Date.now());
+    await Promise.all(plan.map((x) => db().from("session_players").update({ queued_at: x.queuedAt }).eq("id", x.id).eq("status", "waiting")));
+  }
   await fillCourts(sessionId);
 }
 

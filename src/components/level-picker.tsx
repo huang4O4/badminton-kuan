@@ -11,7 +11,10 @@ export function LevelPicker({ value, onChange }: { value: Level | null; onChange
           </button>
         ))}
       </div>
-      <p className="mut" style={{ marginTop: 8 }}>{LEVELS.map((l) => `${LEVEL_LABEL[l]}=${LEVEL_POINTS[l]}`).join(" · ")} (มือใหม่ → เก่งสุด)</p>
+      <div className="lv-legend mut">
+        {LEVELS.map((l) => <span key={l} className={`lv ${l}`}>{LEVEL_LABEL[l]} {LEVEL_POINTS[l]}</span>)}
+        <span>(มือใหม่ → เก่งสุด)</span>
+      </div>
     </>
   );
 }

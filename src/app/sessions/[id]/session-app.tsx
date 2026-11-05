@@ -7,10 +7,12 @@ import { ConfirmEnd, CourtCard, GamesCard, QueueCard, teamPoints, useNow, Waitin
 import { LevelPicker } from "@/components/level-picker";
 import { BottomNav, Lv, thaiDate, timeRange } from "@/components/ui";
 import { api } from "@/lib/client";
+import { busyHint, reservableGroups } from "@/lib/reservations";
 import { LEVEL_POINTS, LEVELS, type Level } from "@/lib/levels";
 import type { SessionPlayerView, SessionState } from "@/lib/types";
 
 type Saved = { id: string; nickname: string; level: Level };
+const nameOf = (st: { players: SessionPlayerView[] }, id: string) => st.players.find((p) => p.playerId === id)?.nickname ?? "?";
 
 export default function SessionApp({ initial }: { initial: SessionState }) {
   const router = useRouter();
@@ -128,11 +130,11 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
                     {m && !m.started && (
                       <>
                         <div className="row" style={{ margin: "8px 0" }}>
-                          <p className="mut">✎ แตะชื่อเพื่อสลับฝั่ง / เปลี่ยนคน</p>
+                          <p className="mut">{m.busy.length ? `⏳ ${busyHint(m.busy.map((b) => nameOf(st, b.playerId)))}` : "✎ แตะชื่อเพื่อสลับฝั่ง / เปลี่ยนคน"}</p>
                           <button className="x" style={{ fontSize: 12 }} disabled={busy} onClick={() => confirm(`เอาทีมนี้ออกจากคอร์ท ${c.courtNo}? (กลับไปที่เดิมในคิว)`) && act({ type: "cancel_game", matchId: m.id })}>✕ ยกเลิก</button>
                         </div>
                         <div className="row" style={{ gap: 12 }}>
-                          <button className="btn" style={{ flex: 1 }} disabled={busy} onClick={() => act({ type: "start_game", matchId: m.id })}>▶ เริ่มเกม</button>
+                          <button className="btn" style={{ flex: 1 }} disabled={busy || m.busy.length > 0} onClick={() => act({ type: "start_game", matchId: m.id })}>▶ เริ่มเกม</button>
                         </div>
                       </>
                     )}
@@ -418,30 +420,38 @@ function EditSheet({ st, matchId, out, act, close }: { st: SessionState; matchId
   );
 }
 
-/** วางทีมรอ: pick 4 from the queue for one court; the server splits them into balanced teams. */
+/** วางทีมรอ: pick 4 from the queue or from people still playing, for one court; the server splits them into balanced teams. */
 function ReserveSheet({ st, courtNo, act, close }: { st: SessionState; courtNo: number; act: Act; close: () => void }) {
   const court = st.courts.find((c) => c.courtNo === courtNo);
   const current = court?.waiting ? [...court.waiting.teamA, ...court.waiting.teamB].map((p) => p.playerId) : [];
   const [pick, setPick] = useState<string[]>(current);
-  const avail = st.queue.filter((p) => !p.reservedCourt || p.reservedCourt === courtNo);
+  const groups = reservableGroups(st.queue, st.courts, courtNo);
+  const total = groups.reduce((a, g) => a + g.players.length, 0);
   const toggle = (id: string) => setPick((x) => (x.includes(id) ? x.filter((y) => y !== id) : x.length < 4 ? [...x, id] : x));
   const chosen = pick.map((id) => st.players.find((p) => p.playerId === id)!).filter(Boolean);
   return (
     <Sheet title={`วางทีมรอ · คอร์ท ${courtNo}`} close={close}>
-      <p className="mut" style={{ marginBottom: 8 }}>เลือก 4 คนจากคิว ระบบจะแบ่งทีมให้แต้มใกล้กัน · ทีมนี้จะลงคอร์ท {courtNo} ทันทีที่เกมบนคอร์ทจบ และจะไม่ถูกดึงไปคอร์ทอื่น</p>
+      <p className="mut" style={{ marginBottom: 8 }}>เลือก 4 คนจากคิว หรือคนที่กำลังเล่นอยู่ ระบบจะแบ่งทีมให้แต้มใกล้กัน · ทีมนี้จะลงคอร์ท {courtNo} ทันทีที่คอร์ทว่าง และจะไม่ถูกดึงไปคอร์ทอื่น · ถ้ายังมีคนเล่นอยู่ จะเริ่มเกมได้เมื่อเขาเล่นจบ</p>
       <p style={{ marginBottom: 8 }}>
         <b>เลือกแล้ว {pick.length}/4</b>
         {chosen.length > 0 && <span className="mut"> · {chosen.map((p) => p.nickname).join(" · ")} (พลัง {teamPoints(chosen)} แต้ม)</span>}
       </p>
-      {avail.length < 4 && <p className="err">คนในคิวที่ว่างอยู่ไม่ถึง 4 คน</p>}
+      {total < 4 && <p className="err">คนที่เลือกได้ไม่ถึง 4 คน</p>}
       <div className="pick-list">
-        {avail.map((p) => (
-          <button className={`q pick${pick.includes(p.playerId) ? " on" : ""}`} key={p.playerId} onClick={() => toggle(p.playerId)}>
-            <Lv level={p.level} /><span style={{ flex: 1 }}>{p.nickname}</span>
-            <span className="mut">เล่น {p.gamesPlayed} เกม</span>
-            <span className="pill" style={pick.includes(p.playerId) ? undefined : { background: "#fff" }}>{pick.includes(p.playerId) ? "✓" : "เลือก"}</span>
-          </button>
-        ))}
+        {groups.map((g) =>
+          g.players.length === 0 ? null : (
+            <div key={g.label}>
+              <p className="mut" style={{ fontWeight: 700, margin: "8px 0 2px" }}>{g.label}</p>
+              {g.players.map((p) => (
+                <button className={`q pick${pick.includes(p.playerId) ? " on" : ""}`} key={p.playerId} onClick={() => toggle(p.playerId)}>
+                  <Lv level={p.level} /><span style={{ flex: 1 }}>{p.nickname}</span>
+                  <span className="mut">เล่น {p.gamesPlayed} เกม</span>
+                  <span className="pill" style={pick.includes(p.playerId) ? undefined : { background: "#fff" }}>{pick.includes(p.playerId) ? "✓" : "เลือก"}</span>
+                </button>
+              ))}
+            </div>
+          ),
+        )}
       </div>
       <button className="btn" disabled={pick.length !== 4} onClick={async () => (await act({ type: "reserve", court: courtNo, playerIds: pick })) && close()}>
         บันทึกทีมรอคอร์ท {courtNo}

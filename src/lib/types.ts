@@ -21,6 +21,8 @@ export interface CourtView {
     id: string;
     started: boolean;
     startedAt: string;
+    /** รอเริ่ม only: players still in a started game on another court (▶ locked until they finish) */
+    busy: { playerId: string; courtNo: number }[];
     teamA: SessionPlayerView[];
     teamB: SessionPlayerView[];
   };
@@ -28,6 +30,8 @@ export interface CourtView {
   waiting: null | {
     teamA: SessionPlayerView[];
     teamB: SessionPlayerView[];
+    /** members still in a started game on some court */
+    busy: { playerId: string; courtNo: number }[];
   };
 }
 
