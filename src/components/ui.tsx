@@ -46,7 +46,7 @@ export function timeRange(start: string | null, end: string | null) {
 }
 
 export function StatusPill({ status }: { status: "scheduled" | "live" | "ended" }) {
-  if (status === "live") return <span className="pill" style={{ background: "#111", color: "#fff" }}>● กำลังเล่น</span>;
-  if (status === "ended") return <span className="pill" style={{ background: "#eee", color: "#888" }}>จบแล้ว</span>;
-  return <span className="pill">นัดไว้</span>;
+  if (status === "live") return <span className="pill live">● กำลังเล่น</span>;
+  if (status === "ended") return <span className="pill done">จบแล้ว</span>;
+  return <span className="pill sched">นัดไว้</span>;
 }

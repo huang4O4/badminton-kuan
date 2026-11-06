@@ -10,8 +10,8 @@ export interface SessionPlayerView {
   status: SPStatus;
   gamesPlayed: number;
   queuedAt: string;
-  /** court number of the waiting team ("ทีมรอ") this player is reserved for, if any */
-  reservedCourt: number | null;
+  /** id of the waiting team ("ทีมถัดไป") this player is lined up in, if any */
+  queuedTeam: string | null;
 }
 
 export interface CourtView {
@@ -26,13 +26,19 @@ export interface CourtView {
     teamA: SessionPlayerView[];
     teamB: SessionPlayerView[];
   };
-  /** waiting team the organizer arranged for this court ("คู่ถัดไปคอร์ท N"); may be incomplete */
-  waiting: null | {
-    teamA: SessionPlayerView[];
-    teamB: SessionPlayerView[];
-    /** members still in a started game on some court */
-    busy: { playerId: string; courtNo: number }[];
-  };
+}
+
+/** One team in the shared waiting queue ("ทีมถัดไป #no"). Not tied to a court. */
+export interface QueueTeamView {
+  id: string;
+  /** 1-based place in the queue */
+  no: number;
+  teamA: SessionPlayerView[];
+  teamB: SessionPlayerView[];
+  /** members not free right now, with the court they are on */
+  busy: { playerId: string; courtNo: number }[];
+  /** all present members are free: goes on the next free court */
+  ready: boolean;
 }
 
 export interface SessionInfo {
@@ -50,15 +56,40 @@ export interface SessionInfo {
   updated_at: string;
 }
 
+export interface RankEntry {
+  playerId: string;
+  nickname: string;
+  level: SessionPlayerView["level"];
+  wins: number;
+  losses: number;
+  matches: number;
+  winRate: number;
+  /** null = ยังไม่ติดอันดับ */
+  rank: number | null;
+}
+
+/** A finished game, newest first, for the rank tab history. */
+export interface FinishedGame {
+  id: string;
+  courtNo: number;
+  endedAt: string | null;
+  winner: "A" | "B" | null;
+  teamA: SessionPlayerView[];
+  teamB: SessionPlayerView[];
+}
+
 export interface SessionState {
   session: SessionInfo;
   headcount: number;
   perPerson: number;
   courts: CourtView[];
-  queue: SessionPlayerView[]; // waiting, in pick order (includes players reserved for a court)
+  queue: SessionPlayerView[]; // waiting, in pick order (includes players lined up in a waiting team)
+  teams: QueueTeamView[]; // shared waiting-team queue, in order
   nextAuto: string[]; // playerIds the system would auto-pick next (empty when fewer than 4 free)
   resting: SessionPlayerView[];
   players: SessionPlayerView[]; // everyone (incl. left)
   gamesFinished: number;
+  rank: { ranked: RankEntry[]; unranked: RankEntry[] };
+  history: FinishedGame[];
   serverTime: string;
 }

@@ -1,29 +1,11 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { LEVEL_POINTS } from "@/lib/levels";
 import { nextUpText } from "@/lib/next-up";
-import type { CourtView, SessionPlayerView } from "@/lib/types";
+import { skipLabel } from "@/lib/reservations";
+import type { CourtView, QueueTeamView, SessionPlayerView } from "@/lib/types";
 import { Lv } from "./ui";
 
-/** Ticking clock corrected for server/client skew. */
-export function useNow(serverTime: string) {
-  // Start from serverTime on both server and client so the first render matches (no hydration mismatch),
-  // then tick on the client, corrected for clock skew.
-  const [now, setNow] = useState(() => new Date(serverTime).getTime());
-  useEffect(() => {
-    const skew = new Date(serverTime).getTime() - Date.now();
-    const tick = () => setNow(Date.now() + skew);
-    const first = setTimeout(tick, 0);
-    const t = setInterval(tick, 30000);
-    return () => {
-      clearTimeout(first);
-      clearInterval(t);
-    };
-  }, [serverTime]);
-  return now;
-}
-
-export const waitMin = (iso: string, now: number) => Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));
 export const teamPoints = (players: SessionPlayerView[]) => players.reduce((a, p) => a + LEVEL_POINTS[p.level], 0);
 
 /** Long-press (~0.5 s) handler props; a normal tap does nothing so scrolling stays safe. */
@@ -102,109 +84,153 @@ export function StateBadge({ court }: { court: CourtView }) {
 
 /**
  * One court. ว่าง / รอเริ่ม / กำลังเล่น. Names are tappable (✎) only while waiting to start and only when `onTapPlayer`
- * is given (organizer). Buttons come in as children; the waiting-team box as `waitingBox`.
+ * is given (organizer). Buttons come in as children.
  */
-export function CourtCard({ court, onTapPlayer, emptyText, children, waitingBox }: { court: CourtView; onTapPlayer?: (p: SessionPlayerView) => void; emptyText: string; children?: React.ReactNode; waitingBox?: React.ReactNode }) {
+export function CourtCard({ court, onTapPlayer, emptyText, children }: { court: CourtView; onTapPlayer?: (p: SessionPlayerView) => void; emptyText: React.ReactNode; children?: React.ReactNode }) {
   const m = court.match;
+  const tone = !m ? "" : m.started ? " play" : " wait";
   return (
     <div className="card">
-      <div className="row" style={{ marginBottom: 10 }}>
-        <b>คอร์ท {court.courtNo}</b>
+      <div className="court-head">
+        <div className="court-id">
+          <div className={`court-no${tone}`}>{court.courtNo}</div>
+          <div><div className="lab">COURT</div><div className="name">คอร์ท {court.courtNo}</div></div>
+        </div>
         <StateBadge court={court} />
       </div>
       {m ? <Teams teamA={m.teamA} teamB={m.teamB} onTap={!m.started ? onTapPlayer : undefined} busy={m.busy} /> : <div className="empty">{emptyText}</div>}
       {children}
-      {waitingBox}
     </div>
   );
 }
 
-/** "คู่ถัดไปคอร์ท N": the waiting team arranged for this court. Buttons only for the organizer. */
-export function WaitingBox({ court, onEdit, onReroll, onClear, busy }: { court: CourtView; onEdit?: () => void; onReroll?: () => void; onClear?: () => void; busy?: boolean }) {
-  const w = court.waiting;
-  if (!w) {
-    if (!onEdit) return null;
-    return (
-      <button className="btn sm ghost" style={{ marginTop: 12 }} disabled={busy} onClick={onEdit}>
-        ＋ วางทีมรอคอร์ท {court.courtNo}
-      </button>
-    );
-  }
-  const n = w.teamA.length + w.teamB.length;
+function PairBox({ side, players }: { side: "a" | "b"; players: SessionPlayerView[] }) {
   return (
-    <div className="wbox">
-      <div className="row" style={{ marginBottom: 6 }}>
-        <b style={{ fontSize: 13 }}>📌 คู่ถัดไปคอร์ท {court.courtNo}</b>
-        {n < 4 ? <span className="pill" style={{ background: "#111", color: "#fff" }}>ไม่ครบ {n}/4</span> : <span className="mut">ลงต่อเมื่อเกมนี้จบ</span>}
+    <div className={`wpair ${side}`}>
+      <div className="tl">ทีม {side === "a" ? "A" : "B"}</div>
+      {players.map((p) => (
+        <span className="pline" key={p.playerId}><Lv level={p.level} /><span className="nm">{p.nickname}</span></span>
+      ))}
+      {Array.from({ length: Math.max(0, 2 - players.length) }, (_, i) => <span className="pline mut" key={`e${i}`}>— ว่าง —</span>)}
+      <div className="psum">พลัง {teamPoints(players)}</div>
+    </div>
+  );
+}
+
+/**
+ * Shared waiting-team queue: ทีมถัดไป #1, #2 ... The first team whose 4 are free goes on the next free court; a
+ * team with someone still on court is skipped (keeps its place). Buttons only for the organizer.
+ */
+export function TeamQueueCard({ teams, players, busy, onAdd, onMove, onEdit, onDelete }: { teams: QueueTeamView[]; players: SessionPlayerView[]; busy?: boolean; onAdd?: () => void; onMove?: (t: QueueTeamView, dir: -1 | 1) => void; onEdit?: (t: QueueTeamView) => void; onDelete?: (t: QueueTeamView) => void }) {
+  const nameOf = (id: string) => players.find((p) => p.playerId === id)?.nickname ?? "?";
+  if (!onAdd && teams.length === 0) return null;
+  return (
+    <div className="card" style={{ paddingTop: 12 }}>
+      <div className="row" style={{ marginBottom: 10 }}>
+        <div>
+          <b style={{ fontSize: 15 }}>ทีมถัดไป</b>
+          <p className="mut">เรียงลำดับ · คอร์ทว่าง → ดึงทีมที่พร้อม</p>
+        </div>
+        {onAdd && <button className="btn sm ghost" style={{ width: "auto", padding: "0 12px", flex: "none" }} disabled={busy} onClick={onAdd}>＋ จัดทีมรอ</button>}
       </div>
-      <Teams teamA={w.teamA} teamB={w.teamB} busy={w.busy} />
-      {n < 4 && <p className="mut" style={{ marginTop: 6 }}>มีคนพัก/ออก · ตอนลงคอร์ท ระบบจะเติมจากคิวให้ หรือแก้ทีมเอง</p>}
-      {onEdit && (
-        <div className="row" style={{ marginTop: 8, gap: 8 }}>
-          <button className="btn sm ghost" style={{ flex: 1 }} disabled={busy} onClick={onEdit}>✎ แก้ไข</button>
-          {n === 4 && onReroll && <button className="btn sm ghost" style={{ flex: 1 }} disabled={busy} onClick={onReroll}>🔀 สลับคู่</button>}
-          {onClear && <button className="btn sm ghost" style={{ flex: "none", width: 64 }} disabled={busy} onClick={onClear}>ลบ</button>}
+      {teams.length > 0 && (
+        <div className="wlist">
+          {teams.map((t, i) => {
+            const n = t.teamA.length + t.teamB.length;
+            return (
+              <div key={t.id} className={`witem ${t.ready ? "is-ready" : "is-skip"}`}>
+                <div className="witem-head">
+                  <span className="ord">{t.no}</span>
+                  <span className="wtitle">ทีมถัดไป #{t.no}</span>
+                  {t.ready ? <span className="tag-ready">พร้อม</span> : <span className="tag-skip">{skipLabel(t.busy.map((b) => ({ name: nameOf(b.playerId), courtNo: b.courtNo })))}</span>}
+                </div>
+                <div className="wbody">
+                  <div className="wpairs">
+                    <PairBox side="a" players={t.teamA} />
+                    <div className="wvs">VS</div>
+                    <PairBox side="b" players={t.teamB} />
+                  </div>
+                </div>
+                <p className="wnote">
+                  {!t.ready ? `ข้ามชั่วคราว · คงลำดับที่ ${t.no}` : n < 4 ? `ขาด ${4 - n} คน · ตอนลงคอร์ท ระบบเติมจากคิวให้` : "4 คนว่างครบ · พร้อมลงคอร์ทว่างถัดไป"}
+                </p>
+                {onMove && onEdit && onDelete && (
+                  <div className="wactions">
+                    <button className="iconbtn" aria-label="เลื่อนขึ้น" disabled={busy || i === 0} onClick={() => onMove(t, -1)}>▲</button>
+                    <button className="iconbtn" aria-label="เลื่อนลง" disabled={busy || i === teams.length - 1} onClick={() => onMove(t, 1)}>▼</button>
+                    <button className="btn sm ghost" style={{ flex: 1 }} disabled={busy} onClick={() => onEdit(t)}>✎ แก้ไข</button>
+                    <button className="btn sm ghost del" disabled={busy} onClick={() => onDelete(t)}>ลบ</button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
+      <div className="hint">{teams.length ? "ถ้าไม่มีทีมที่พร้อม · ระบบจัดจากคิวผู้เล่นอัตโนมัติ" : "ยังไม่มีทีมรอ · ระบบจัดจากคิวผู้เล่นอัตโนมัติ"}</div>
     </div>
   );
 }
 
-function QueueRow({ p, i, now, onMenu, highlight }: { p: SessionPlayerView; i: number | null; now: number; onMenu?: (p: SessionPlayerView) => void; highlight?: boolean }) {
+function QueueRow({ p, i, onMenu }: { p: SessionPlayerView; i: number; onMenu?: (p: SessionPlayerView) => void }) {
   const lp = useLongPress(() => onMenu?.(p));
   return (
-    <div className={`q${highlight ? " hi" : ""}`} {...(onMenu ? lp : {})} style={onMenu ? { userSelect: "none", WebkitUserSelect: "none" } : undefined}>
-      {i !== null ? <i>{i}</i> : <i className="pin">📌</i>}
+    <div className="q" {...(onMenu ? lp : {})} style={onMenu ? { userSelect: "none", WebkitUserSelect: "none" } : undefined}>
+      <i>{i}</i>
       <Lv level={p.level} />
       <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{p.nickname}</span>
-      {p.reservedCourt ? <span className="pill">ทีมรอคอร์ท {p.reservedCourt}</span> : <span className="mut">เล่น {p.gamesPlayed} เกม</span>}
+      <span className="mut">เล่น {p.gamesPlayed} เกม</span>
       {onMenu && (
-        <button className="x" style={{ color: "#111" }} aria-label="เมนู" onClick={() => onMenu(p)}>⋯</button>
+        <button className="x" style={{ color: "var(--muted)" }} aria-label="เมนู" onClick={() => onMenu(p)}>⋯</button>
       )}
     </div>
   );
 }
 
-/** Queue: the next auto pick highlighted on top, then the rest, then people already in a court's waiting team. */
-export function QueueCard({ queue, nextAuto, now, onMenu }: { queue: SessionPlayerView[]; nextAuto: string[]; now: number; onMenu?: (p: SessionPlayerView) => void }) {
-  const next = new Set(nextAuto);
-  const free = queue.filter((p) => !p.reservedCourt);
-  const top = free.filter((p) => next.has(p.playerId));
-  const rest = free.filter((p) => !next.has(p.playerId));
-  const reserved = queue.filter((p) => p.reservedCourt);
+/** Player queue: people waiting who are not lined up in a waiting team, in pick order. */
+export function QueueCard({ queue, onMenu }: { queue: SessionPlayerView[]; onMenu?: (p: SessionPlayerView) => void }) {
+  const free = queue.filter((p) => !p.queuedTeam);
   return (
     <div className="card">
-      <div className="row"><b>คิวรอ ({queue.length})</b><span className="mut">เกมน้อย/รอนาน ขึ้นก่อน</span></div>
-      {queue.length === 0 && <p className="mut" style={{ padding: "8px 0" }}>ไม่มีคนรอคิว</p>}
-      {top.length > 0 && (
-        <div className="next">
-          <b style={{ fontSize: 13 }}>⭐ คู่ถัดไป (เข้าคอร์ทที่ว่างก่อน)</b>
-          {top.map((p, i) => <QueueRow key={p.id} p={p} i={i + 1} now={now} onMenu={onMenu} />)}
-        </div>
-      )}
-      {rest.map((p, i) => <QueueRow key={p.id} p={p} i={top.length + i + 1} now={now} onMenu={onMenu} />)}
-      {reserved.map((p) => <QueueRow key={p.id} p={p} i={null} now={now} onMenu={onMenu} />)}
+      <div className="row"><b>ว่างรอ ({free.length})</b><span className="mut">ยังไม่ถูกจัดเข้าทีมรอ · เกมน้อยขึ้นก่อน</span></div>
+      {free.length === 0 && <p className="mut" style={{ padding: "8px 0" }}>ไม่มีคนรอคิว</p>}
+      {free.map((p, i) => <QueueRow key={p.id} p={p} i={i + 1} onMenu={onMenu} />)}
       {onMenu && queue.length > 0 && <div className="hint">👆 กดค้างที่ชื่อ (หรือแตะ ⋯) เพื่อ 😴 พัก หรือ ✕ เอาออก</div>}
     </div>
   );
 }
 
-/** "จบเกมคอร์ด N?" confirm, naming who comes in next. */
-export function ConfirmEnd({ court, nextAuto, players, busy, onCancel, onConfirm }: { court: CourtView; nextAuto: string[]; players: SessionPlayerView[]; busy?: boolean; onCancel: () => void; onConfirm: () => void }) {
+/** One tappable team in the "ใครชนะ?" dialog. */
+export function PickTeam({ label, players, selected, onPick }: { label: string; players: SessionPlayerView[]; selected: boolean; onPick: () => void }) {
+  return (
+    <button type="button" className={`pick-team${selected ? " sel" : ""}`} aria-pressed={selected} onClick={onPick}>
+      <div className="tl">{label}{selected ? " · ผู้ชนะ" : ""}</div>
+      {players.map((p) => (
+        <div className="pl" key={p.playerId}><span className="nm">{p.nickname}</span><span className="rt"><Lv level={p.level} /></span></div>
+      ))}
+    </button>
+  );
+}
+
+/** จบเกม → "ใครชนะ?": pick the winning team (required), then confirm. Names who comes in next. */
+export function ConfirmEnd({ court, teams, nextAuto, players, busy, subtitle, onCancel, onConfirm }: { court: CourtView; teams: QueueTeamView[]; nextAuto: string[]; players: SessionPlayerView[]; busy?: boolean; subtitle?: string; onCancel: () => void; onConfirm: (winner: "A" | "B") => void }) {
+  const [winner, setWinner] = useState<"A" | "B" | null>(null);
   if (!court.match) return null;
   return (
-    <div className="dlg-bg" onClick={onCancel}>
-      <div className="dlg" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-        <b style={{ fontSize: 24 }}>จบเกมคอร์ท {court.courtNo}?</b>
-        <div style={{ margin: "12px 0" }}>
-          <Teams teamA={court.match.teamA} teamB={court.match.teamB} />
+    <div className="sheet-bg" onClick={onCancel}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="grab" />
+        <h2 className="sheet-h">ใครชนะ?</h2>
+        <p className="sheet-sub">คอร์ท {court.courtNo} · {subtitle ?? "แตะเลือกทีมที่ชนะ"}</p>
+        <div className="wpick">
+          <PickTeam label="ทีม A" players={court.match.teamA} selected={winner === "A"} onPick={() => setWinner("A")} />
+          <div className="pick-vs">VS</div>
+          <PickTeam label="ทีม B" players={court.match.teamB} selected={winner === "B"} onPick={() => setWinner("B")} />
         </div>
-        <p style={{ marginBottom: 12 }}>4 คนนี้จะกลับไปต่อคิว และคู่ถัดไปจะเข้าคอร์ท</p>
-        <p className="mut" style={{ marginBottom: 14 }}>{nextUpText(court, nextAuto, players)}</p>
-        <div className="row" style={{ gap: 12 }}>
-          <button className="btn ghost" style={{ width: "40%" }} onClick={onCancel}>ยกเลิก</button>
-          <button className="btn" style={{ flex: 1 }} disabled={busy} onClick={onConfirm}>ยืนยัน จบเกม</button>
-        </div>
+        <p className="mut" style={{ marginBottom: 12 }}>4 คนนี้กลับไปต่อคิว · {nextUpText(court, teams, nextAuto, players)}</p>
+        <button className="btn" disabled={busy || !winner} onClick={() => winner && onConfirm(winner)}>✓ ยืนยันผล{winner ? ` · ทีม ${winner} ชนะ` : ""}</button>
+        {!winner && <p className="mut" style={{ textAlign: "center", marginTop: 6 }}>เลือกทีมที่ชนะก่อน แล้วค่อยกดยืนยัน</p>}
+        <button className="btn ghost" style={{ marginTop: 10 }} onClick={onCancel}>ยกเลิก</button>
       </div>
     </div>
   );

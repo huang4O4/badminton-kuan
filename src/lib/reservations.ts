@@ -46,15 +46,15 @@ export function busyHint(names: string[]): string {
 }
 
 /**
- * Picker groups for court `court`'s waiting team: the queue first, then players in each started game.
- * People reserved for a different court, or already in a รอเริ่ม match, are left out.
+ * Picker groups for a waiting team (`teamId` null = a new team): the queue first, then players in each started
+ * game. People in another waiting team, or already in a รอเริ่ม match, are left out.
  */
-export function reservableGroups<T extends { playerId: string; status: string; reservedCourt: number | null }>(
+export function reservableGroups<T extends { playerId: string; status: string; queuedTeam: string | null }>(
   queue: T[],
   courts: { courtNo: number; match: null | { started: boolean; teamA: T[]; teamB: T[] } }[],
-  court: number,
+  teamId: string | null,
 ): { label: string; players: T[] }[] {
-  const ok = (p: T) => !p.reservedCourt || p.reservedCourt === court;
+  const ok = (p: T) => !p.queuedTeam || p.queuedTeam === teamId;
   const waitingIds = new Set<string>();
   for (const c of courts) if (c.match && !c.match.started) for (const p of [...c.match.teamA, ...c.match.teamB]) waitingIds.add(p.playerId);
   const groups = [{ label: "รอคิว", players: queue.filter((p) => p.status === "waiting" && ok(p)) }];
@@ -66,15 +66,15 @@ export function reservableGroups<T extends { playerId: string; status: string; r
   return groups;
 }
 
-/**
- * Pool for filling `court`: its own waiting team's members who are still in a started game elsewhere count
- * as available here (they go on as รอเริ่ม). Everyone else is unchanged.
- */
-export function eligibleForCourt<T extends { playerId: string; status: string }>(
-  pool: T[],
-  reservation: { teamA: string[]; teamB: string[] } | null,
-  live: LiveRow[],
-): T[] {
-  const mine = new Set(reservation ? [...reservation.teamA, ...reservation.teamB] : []);
-  return pool.map((q) => (q.status === "playing" && mine.has(q.playerId) && canReserve(q, live) ? { ...q, status: "waiting" } : q));
+/** player -> court of the live match (started or รอเริ่ม) they are on. */
+export function liveCourtOf(live: LiveRow[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const x of live) for (const mp of x.match_players) if (!m.has(mp.player_id) || x.started !== false) m.set(mp.player_id, x.court_no);
+  return m;
+}
+
+/** "รอ บอล (คอร์ท 1)" / "รอ บอล, ต้า (คอร์ท 1, 2)" for a skipped waiting team. */
+export function skipLabel(busy: { name: string; courtNo: number }[]): string {
+  const courts = [...new Set(busy.map((b) => b.courtNo))].sort((a, b) => a - b);
+  return `รอ ${busy.map((b) => b.name).join(", ")} (คอร์ท ${courts.join(", ")})`;
 }

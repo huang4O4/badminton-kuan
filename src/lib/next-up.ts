@@ -1,12 +1,15 @@
-import type { CourtView, SessionPlayerView } from "./types";
+import type { CourtView, QueueTeamView, SessionPlayerView } from "./types";
 
-/** Who enters `court` after its current game ends: its waiting team, else the next auto pick. For confirm texts. */
-export function nextUpText(court: CourtView, nextAuto: string[], players: SessionPlayerView[]): string {
-  const w = court.waiting;
-  if (w) {
-    const names = [...w.teamA, ...w.teamB].map((p) => p.nickname);
+/**
+ * Who enters `court` after its current game ends, for the confirm text: the first waiting team that will be free
+ * (ready now, or only waiting for people on this very court), else the next auto pick.
+ */
+export function nextUpText(court: CourtView, teams: QueueTeamView[], nextAuto: string[], players: SessionPlayerView[]): string {
+  const t = teams.find((x) => x.ready || (x.busy.length > 0 && x.busy.every((b) => b.courtNo === court.courtNo)));
+  if (t) {
+    const names = [...t.teamA, ...t.teamB].map((p) => p.nickname);
     const missing = 4 - names.length;
-    return `ทีมรอคอร์ท ${court.courtNo}: ${names.join(" · ")}${missing > 0 ? ` (ขาด ${missing} คน ระบบเติมจากคิว)` : ""}`;
+    return `ทีมถัดไป #${t.no}: ${names.join(" · ")}${missing > 0 ? ` (ขาด ${missing} คน ระบบเติมจากคิว)` : ""}`;
   }
   if (nextAuto.length === 4) {
     const byId = new Map(players.map((p) => [p.playerId, p.nickname]));

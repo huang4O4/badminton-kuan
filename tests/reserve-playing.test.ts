@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildHistory, nextAutoFour, pickForCourt, type QueuePlayer } from "../src/lib/pairing";
-import { busyHint, busyInMatch, canReserve, eligibleForCourt, reservableGroups, type LiveRow } from "../src/lib/reservations";
+import { nextAutoFour, type QueuePlayer } from "../src/lib/pairing";
+import { busyHint, busyInMatch, canReserve, liveCourtOf, reservableGroups, skipLabel, type LiveRow } from "../src/lib/reservations";
 import type { Level } from "../src/lib/levels";
 
 const q = (id: string, level: Level, status: QueuePlayer["status"] = "waiting", queuedAt = 0): QueuePlayer => ({ playerId: id, level, status, gamesPlayed: 0, queuedAt });
-const none = buildHistory([]);
-const rng = () => 0.5;
 
 // court 2: x, y, z, w playing (started). court 3: k, l, m, n รอเริ่ม.
 const live: LiveRow[] = [
@@ -21,38 +19,28 @@ describe("waiting team (ทีมรอ) with players still on court", () => {
     expect(canReserve({ playerId: "r", status: "resting" }, live)).toBe(false);
   });
 
-  it("the picker lists the queue, then each started court, and leaves out people reserved elsewhere", () => {
-    const sp = (id: string, status: string, reservedCourt: number | null = null) => ({ playerId: id, status, reservedCourt });
-    const queue = [sp("a", "waiting"), sp("b", "waiting", 4), sp("c", "waiting", 1)];
+  it("the picker lists the queue, then each started court, and leaves out people in another waiting team", () => {
+    const sp = (id: string, status: string, queuedTeam: string | null = null) => ({ playerId: id, status, queuedTeam });
+    const queue = [sp("a", "waiting"), sp("b", "waiting", "t4"), sp("c", "waiting", "t1")];
     const courts = [
-      { courtNo: 2, match: { started: true, teamA: [sp("x", "playing"), sp("y", "playing", 4)], teamB: [sp("z", "playing"), sp("w", "playing")] } },
+      { courtNo: 2, match: { started: true, teamA: [sp("x", "playing"), sp("y", "playing", "t4")], teamB: [sp("z", "playing"), sp("w", "playing")] } },
       { courtNo: 3, match: { started: false, teamA: [sp("k", "playing")], teamB: [] } },
       { courtNo: 1, match: null },
     ];
-    const g = reservableGroups(queue, courts, 1);
+    expect(reservableGroups(queue, courts, null)[0].players.map((p) => p.playerId)).toEqual(["a"]);
+    const g = reservableGroups(queue, courts, "t1");
     expect(g.map((x) => x.label)).toEqual(["รอคิว", "กำลังเล่นคอร์ท 2"]);
     expect(g[0].players.map((p) => p.playerId)).toEqual(["a", "c"]);
     expect(g[1].players.map((p) => p.playerId)).toEqual(["x", "z", "w"]);
   });
 
-  it("when the court frees up, the reserved team goes on even though 2 are still playing on court 2", () => {
-    const pool = [q("a", "P"), q("b", "N"), q("x", "S", "playing"), q("y", "BG", "playing"), q("e", "S"), q("f", "N")];
-    const res = { teamA: ["a", "y"], teamB: ["b", "x"] };
-    const split = pickForCourt(eligibleForCourt(pool, res, live), new Set(["a", "b", "x", "y"]), res, none, rng)!;
-    expect(split.teamA).toEqual(["a", "y"]);
-    expect(split.teamB).toEqual(["b", "x"]);
-    const m1: LiveRow = { id: "m1", court_no: 1, started: false, match_players: ["a", "y", "b", "x"].map((player_id) => ({ player_id })) };
-    expect(busyInMatch([...live, m1], "m1")).toEqual([
-      { playerId: "y", courtNo: 2 },
-      { playerId: "x", courtNo: 2 },
-    ]);
+  it("busy players are found on started and รอเริ่ม courts, and the skip label names them", () => {
+    const on = liveCourtOf(live);
+    expect(on.get("x")).toBe(2);
+    expect(on.get("k")).toBe(3);
+    expect(skipLabel([{ name: "บอล", courtNo: 1 }])).toBe("รอ บอล (คอร์ท 1)");
+    expect(skipLabel([{ name: "บอล", courtNo: 2 }, { name: "ต้า", courtNo: 1 }])).toBe("รอ บอล, ต้า (คอร์ท 1, 2)");
     expect(busyHint(["ต้น", "ปุ้ย"])).toBe("รอ ต้น, ปุ้ย เล่นจบ หรือแตะชื่อเพื่อเปลี่ยน");
-  });
-
-  it("players still on court are only available to the court they are reserved for", () => {
-    const pool = [q("a", "P"), q("b", "N"), q("c", "S"), q("x", "S", "playing"), q("d", "BG")];
-    const other = pickForCourt(eligibleForCourt(pool, null, live), new Set(["x"]), null, none, rng)!;
-    expect([...other.teamA, ...other.teamB].sort()).toEqual(["a", "b", "c", "d"]);
   });
 
   it("once their game ends, a reserved player is back in the queue but never auto-picked for another court", () => {

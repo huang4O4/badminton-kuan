@@ -39,7 +39,10 @@ export async function POST(req: Request, { params }: Ctx) {
         await engine.fillCourts(id);
         break;
       case "end_match":
-        await engine.endMatch(id, String(b.matchId));
+        await engine.endMatch(id, String(b.matchId), b.winner);
+        break;
+      case "set_winner":
+        await engine.setWinner(id, String(b.matchId), b.winner);
         break;
       case "deal":
         await engine.dealCourt(id, Number(b.court));
@@ -53,17 +56,14 @@ export async function POST(req: Request, { params }: Ctx) {
       case "auto_start":
         await engine.setAutoStart(id, Boolean(b.on));
         break;
-      case "reserve":
-        await engine.reserveCourt(id, Number(b.court), b.playerIds);
+      case "team_save":
+        await engine.saveTeam(id, b.teamId ? String(b.teamId) : null, b.playerIds);
         break;
-      case "reserve_reroll":
-        await engine.rerollReservation(id, Number(b.court));
+      case "team_move":
+        await engine.moveQueueTeam(id, String(b.teamId), Number(b.dir));
         break;
-      case "reserve_clear":
-        await engine.clearReservation(id, Number(b.court));
-        break;
-      case "reroll":
-        await engine.rerollCourt(id, String(b.matchId));
+      case "team_delete":
+        await engine.deleteQueueTeam(id, String(b.teamId));
         break;
       case "swap":
         await engine.swapPlayer(id, String(b.matchId), String(b.outPlayerId), String(b.inPlayerId));

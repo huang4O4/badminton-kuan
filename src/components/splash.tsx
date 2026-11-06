@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BrandLogo } from "@/components/brand";
 
 const HOLD_MS = 3000;
@@ -9,10 +9,16 @@ const FADE_MS = 400;
 export default function Splash({ code }: { code: string }) {
   // Same markup on SSR and first client render; decide visibility in useEffect.
   const [phase, setPhase] = useState<"show" | "fade" | "gone">("show");
+  // Read "seen" once per mount: React StrictMode runs effects twice in dev, and the 2nd run would otherwise see the
+  // flag the 1st run just wrote and hide the splash immediately.
+  const seenRef = useRef<boolean | null>(null);
   useEffect(() => {
     const key = `splash:${code}`;
-    let seen = false;
-    try { seen = sessionStorage.getItem(key) === "1"; sessionStorage.setItem(key, "1"); } catch {}
+    if (seenRef.current === null) {
+      seenRef.current = false;
+      try { seenRef.current = sessionStorage.getItem(key) === "1"; sessionStorage.setItem(key, "1"); } catch {}
+    }
+    const seen = seenRef.current;
     const t1 = setTimeout(() => setPhase(seen ? "gone" : "fade"), seen ? 0 : HOLD_MS);
     const t2 = setTimeout(() => setPhase("gone"), seen ? 0 : HOLD_MS + FADE_MS);
     return () => { clearTimeout(t1); clearTimeout(t2); };

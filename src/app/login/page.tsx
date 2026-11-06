@@ -31,7 +31,7 @@ function LoginShell({ notice }: { notice?: ReactNode }) {
       <h1 className="brand" style={{ fontSize: 34, marginTop: 14, fontWeight: 800 }}>ก๊วนจอนนี่</h1>
       <p className="brand" style={{ fontWeight: 600, letterSpacing: 3, fontSize: 13 }}>JONNY&apos;S GANG · BADMINTON CLUB</p>
       <p style={{ margin: "8px 0 28px" }}>สุ่มคู่ตีแบดให้สมดุล จัดคิวอัตโนมัติ</p>
-      <div style={{ background: "#fff", color: "#111", border: "2px solid #111", borderRadius: 6, boxShadow: "5px 5px 0 #111", padding: 24, textAlign: "left" }}>
+      <div style={{ background: "#fff", color: "#111", border: "1.5px solid #d1d5db", borderRadius: 6, boxShadow: "0 2px 8px rgba(0,0,0,.08)", padding: 24, textAlign: "left" }}>
         {notice}
         <p style={{ fontWeight: 700, marginBottom: 6 }}>สำหรับผู้จัดก๊วน</p>
         <p className="mut" style={{ marginBottom: 18 }}>เข้าสู่ระบบเพื่อสร้างและจัดการก๊วนของคุณ</p>

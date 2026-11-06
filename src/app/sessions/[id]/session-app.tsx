@@ -3,13 +3,14 @@ import { baht } from "@/components/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { ConfirmEnd, CourtCard, GamesCard, QueueCard, teamPoints, useNow, WaitingBox } from "@/components/court";
+import { ConfirmEnd, CourtCard, GamesCard, QueueCard, TeamQueueCard, teamPoints } from "@/components/court";
 import { LevelPicker } from "@/components/level-picker";
+import { RankTab, Tabs, type Tab } from "@/components/rank";
 import { BottomNav, Lv, thaiDate, timeRange } from "@/components/ui";
 import { api } from "@/lib/client";
 import { busyHint, reservableGroups } from "@/lib/reservations";
 import { LEVEL_POINTS, LEVELS, type Level } from "@/lib/levels";
-import type { SessionPlayerView, SessionState } from "@/lib/types";
+import type { QueueTeamView, SessionPlayerView, SessionState } from "@/lib/types";
 
 type Saved = { id: string; nickname: string; level: Level };
 const nameOf = (st: { players: SessionPlayerView[] }, id: string) => st.players.find((p) => p.playerId === id)?.nickname ?? "?";
@@ -20,10 +21,10 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState("");
   const [sheet, setSheet] = useState<
-    null | "saved" | "settings" | "players" | { edit: { matchId: string; out: SessionPlayerView } } | { reserve: number } | { menu: SessionPlayerView }
+    null | "saved" | "settings" | "players" | { edit: { matchId: string; out: SessionPlayerView } } | { team: QueueTeamView | null } | { menu: SessionPlayerView }
   >(null);
   const [endCourt, setEndCourt] = useState<number | null>(null);
-  const now = useNow(initial.serverTime);
+  const [tab, setTab] = useState<Tab>("queue");
   const s = st.session;
   const sid = s.id;
 
@@ -79,7 +80,7 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
       <div className="top" style={{ paddingBottom: 14 }}>
         <div className="row">
           <div style={{ minWidth: 0 }}>
-            <p><Link href="/home">←</Link> {s.status === "live" ? `🔴 กำลังเล่น · ${active.length} คน` : s.status === "ended" ? "จบแล้ว" : "ตั้งค่าก๊วน"}</p>
+            <p><Link href="/home">←</Link> {s.status === "live" ? <span className="live-pill"><span className="dot" />กำลังเล่น · {active.length} คน</span> : s.status === "ended" ? "จบแล้ว" : "ตั้งค่าก๊วน"}</p>
             <h1>{s.name}</h1>
             <p>{[s.location, `${thaiDate(s.play_date)} ${timeRange(s.start_time, s.end_time)}`].filter(Boolean).join(" · ")}</p>
           </div>
@@ -93,6 +94,11 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
       </div>
 
       <div className="wrap" style={{ paddingTop: 10 }}>
+        {s.status !== "scheduled" && <Tabs tab={tab} onTab={setTab} />}
+        {s.status !== "scheduled" && tab === "rank" && (
+          <RankTab st={st} busy={busy} onFixWinner={(matchId, winner) => act({ type: "set_winner", matchId, winner })} />
+        )}
+        {(s.status === "scheduled" || tab === "queue") && (<>
         <div className="card row" onClick={() => setSheet("settings")} style={{ cursor: "pointer" }}>
           <div>
             <b>ค่าใช้จ่าย คนละ {baht(st.perPerson)} บาท</b>
@@ -112,17 +118,8 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
                   <CourtCard
                     key={c.courtNo}
                     court={c}
-                    emptyText={st.queue.filter((p) => !p.reservedCourt).length >= 4 || c.waiting ? "คอร์ทว่าง · ดึง 4 คนแรกจากคิวมาจัดคู่" : "คอร์ทว่าง · รอผู้เล่นในคิวครบ 4 คน"}
+                    emptyText={<>คอร์ทว่าง<br /><span style={{ fontSize: 12 }}>{st.teams.some((t) => t.ready) ? "กดจัดคู่ เพื่อดึงทีมถัดไปที่พร้อม" : st.queue.filter((p) => !p.queuedTeam).length >= 4 ? "กดจัดคู่ เพื่อดึง 4 คนแรกจากคิว" : "รอผู้เล่นในคิวครบ 4 คน"}</span></>}
                     onTapPlayer={m ? (p) => setSheet({ edit: { matchId: m.id, out: p } }) : undefined}
-                    waitingBox={
-                      <WaitingBox
-                        court={c}
-                        busy={busy}
-                        onEdit={() => setSheet({ reserve: c.courtNo })}
-                        onReroll={() => act({ type: "reserve_reroll", court: c.courtNo })}
-                        onClear={() => confirm(`ลบทีมรอคอร์ท ${c.courtNo}? (คนกลับไปอยู่ในคิวปกติ)`) && act({ type: "reserve_clear", court: c.courtNo })}
-                      />
-                    }
                   >
                     {!m && (
                       <button className="btn" disabled={busy} onClick={() => act({ type: "deal", court: c.courtNo })}>จัดคู่</button>
@@ -145,7 +142,22 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
                 );
               })}
 
-            {s.status === "live" && <QueueCard queue={st.queue} nextAuto={st.nextAuto} now={now} onMenu={(p) => setSheet({ menu: p })} />}
+            {s.status === "live" && (
+              <>
+                <div className="h">คิวทีมรอ</div>
+                <TeamQueueCard
+                  teams={st.teams}
+                  players={st.players}
+                  busy={busy}
+                  onAdd={() => setSheet({ team: null })}
+                  onMove={(t, dir) => act({ type: "team_move", teamId: t.id, dir })}
+                  onEdit={(t) => setSheet({ team: t })}
+                  onDelete={(t) => confirm(`ลบทีมถัดไป #${t.no}? (คนกลับไปอยู่ในคิวปกติ)`) && act({ type: "team_delete", teamId: t.id })}
+                />
+                <div className="h">คิวผู้เล่น</div>
+                <QueueCard queue={st.queue} onMenu={(p) => setSheet({ menu: p })} />
+              </>
+            )}
 
             {st.resting.length > 0 && (
               <div className="card">
@@ -180,6 +192,7 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
         >
           ลบก๊วนนี้
         </button>
+        </>)}
       </div>
 
       {sheet === "saved" && <SavedSheet st={st} act={act} close={() => setSheet(null)} />}
@@ -192,8 +205,8 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
       {sheet && typeof sheet === "object" && "edit" in sheet && (
         <EditSheet st={st} matchId={sheet.edit.matchId} out={sheet.edit.out} close={() => setSheet(null)} act={act} />
       )}
-      {sheet && typeof sheet === "object" && "reserve" in sheet && (
-        <ReserveSheet st={st} courtNo={sheet.reserve} close={() => setSheet(null)} act={act} />
+      {sheet && typeof sheet === "object" && "team" in sheet && (
+        <ReserveSheet st={st} team={sheet.team} close={() => setSheet(null)} act={act} />
       )}
       {sheet && typeof sheet === "object" && "menu" in sheet && (
         <QueueMenu p={sheet.menu} busy={busy} close={() => setSheet(null)} act={act} />
@@ -201,14 +214,15 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
       {endCourt !== null && st.courts[endCourt - 1]?.match && (
         <ConfirmEnd
           court={st.courts[endCourt - 1]}
+          teams={st.teams}
           nextAuto={st.nextAuto}
           players={st.players}
           busy={busy}
           onCancel={() => setEndCourt(null)}
-          onConfirm={async () => {
+          onConfirm={async (winner) => {
             const m = st.courts[endCourt - 1].match!;
             setEndCourt(null);
-            await act({ type: "end_match", matchId: m.id });
+            await act({ type: "end_match", matchId: m.id, winner });
           }}
         />
       )}
@@ -404,7 +418,7 @@ function EditSheet({ st, matchId, out, act, close }: { st: SessionState; matchId
                 <span style={{ flex: 1, minWidth: 0 }}>
                   {p.nickname}
                   <span className="mut" style={{ display: "block" }}>
-                    {p.status === "resting" ? "😴 พัก · " : p.reservedCourt ? `📌 ทีมรอคอร์ท ${p.reservedCourt} · ` : ""}
+                    {p.status === "resting" ? "😴 พัก · " : p.queuedTeam ? `📌 ทีมถัดไป #${st.teams.find((t) => t.id === p.queuedTeam)?.no ?? "?"} · ` : ""}
                     ทีม {inA ? "A" : "B"} = {myPts + LEVEL_POINTS[p.level]} แต้ม · อีกทีม {otherPts}
                   </span>
                 </span>
@@ -420,18 +434,17 @@ function EditSheet({ st, matchId, out, act, close }: { st: SessionState; matchId
   );
 }
 
-/** วางทีมรอ: pick 4 from the queue or from people still playing, for one court; the server splits them into balanced teams. */
-function ReserveSheet({ st, courtNo, act, close }: { st: SessionState; courtNo: number; act: Act; close: () => void }) {
-  const court = st.courts.find((c) => c.courtNo === courtNo);
-  const current = court?.waiting ? [...court.waiting.teamA, ...court.waiting.teamB].map((p) => p.playerId) : [];
+/** + จัดทีมรอ / ✎ แก้ไข: pick 4 from the queue or from people still playing; the server splits them into balanced teams. */
+function ReserveSheet({ st, team, act, close }: { st: SessionState; team: QueueTeamView | null; act: Act; close: () => void }) {
+  const current = team ? [...team.teamA, ...team.teamB].map((p) => p.playerId) : [];
   const [pick, setPick] = useState<string[]>(current);
-  const groups = reservableGroups(st.queue, st.courts, courtNo);
+  const groups = reservableGroups(st.queue, st.courts, team?.id ?? null);
   const total = groups.reduce((a, g) => a + g.players.length, 0);
   const toggle = (id: string) => setPick((x) => (x.includes(id) ? x.filter((y) => y !== id) : x.length < 4 ? [...x, id] : x));
   const chosen = pick.map((id) => st.players.find((p) => p.playerId === id)!).filter(Boolean);
   return (
-    <Sheet title={`วางทีมรอ · คอร์ท ${courtNo}`} close={close}>
-      <p className="mut" style={{ marginBottom: 8 }}>เลือก 4 คนจากคิว หรือคนที่กำลังเล่นอยู่ ระบบจะแบ่งทีมให้แต้มใกล้กัน · ทีมนี้จะลงคอร์ท {courtNo} ทันทีที่คอร์ทว่าง และจะไม่ถูกดึงไปคอร์ทอื่น · ถ้ายังมีคนเล่นอยู่ จะเริ่มเกมได้เมื่อเขาเล่นจบ</p>
+    <Sheet title={team ? `แก้ไขทีมถัดไป #${team.no}` : "จัดทีมรอ"} close={close}>
+      <p className="mut" style={{ marginBottom: 8 }}>เลือก 4 คนจากคิว หรือคนที่กำลังเล่นอยู่ ระบบจะแบ่งทีมให้แต้มใกล้กัน · ทีมจะต่อท้ายคิวทีมรอ และลงคอร์ทที่ว่างก่อน เมื่อ 4 คนว่างครบ</p>
       <p style={{ marginBottom: 8 }}>
         <b>เลือกแล้ว {pick.length}/4</b>
         {chosen.length > 0 && <span className="mut"> · {chosen.map((p) => p.nickname).join(" · ")} (พลัง {teamPoints(chosen)} แต้ม)</span>}
@@ -453,12 +466,9 @@ function ReserveSheet({ st, courtNo, act, close }: { st: SessionState; courtNo: 
           ),
         )}
       </div>
-      <button className="btn" disabled={pick.length !== 4} onClick={async () => (await act({ type: "reserve", court: courtNo, playerIds: pick })) && close()}>
-        บันทึกทีมรอคอร์ท {courtNo}
+      <button className="btn" disabled={pick.length !== 4} onClick={async () => (await act({ type: "team_save", teamId: team?.id ?? null, playerIds: pick })) && close()}>
+        {team ? `บันทึกทีมถัดไป #${team.no}` : "เพิ่มทีมรอ"}
       </button>
-      {court?.waiting && (
-        <button className="btn ghost" style={{ marginTop: 10 }} onClick={async () => (await act({ type: "reserve_clear", court: courtNo })) && close()}>ลบทีมรอ</button>
-      )}
     </Sheet>
   );
 }
@@ -469,8 +479,8 @@ function QueueMenu({ p, busy, act, close }: { p: SessionPlayerView; busy: boolea
     <div className="sheet-bg" onClick={close}>
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
         <div className="grab" />
-        <p style={{ marginBottom: 12 }}><Lv level={p.level} /> <b style={{ fontSize: 18 }}>{p.nickname}</b> <span className="mut">เล่น {p.gamesPlayed} เกม{p.reservedCourt ? ` · ทีมรอคอร์ท ${p.reservedCourt}` : ""}</span></p>
-        <button className="opt" disabled={busy} onClick={async () => (await act({ type: "rest", spId: p.id, resting: true })) && close()}>😴 พัก <span className="mut" style={{ fontFamily: "var(--font-sarabun)" }}>ออกจากคิวชั่วคราว{p.reservedCourt ? " และออกจากทีมรอ" : ""}</span></button>
+        <p style={{ marginBottom: 12 }}><Lv level={p.level} /> <b style={{ fontSize: 18 }}>{p.nickname}</b> <span className="mut">เล่น {p.gamesPlayed} เกม{p.queuedTeam ? " · อยู่ในทีมรอ" : ""}</span></p>
+        <button className="opt" disabled={busy} onClick={async () => (await act({ type: "rest", spId: p.id, resting: true })) && close()}>😴 พัก <span className="mut" style={{ fontFamily: "var(--font-sarabun)" }}>ออกจากคิวชั่วคราว{p.queuedTeam ? " และออกจากทีมรอ" : ""}</span></button>
         <button
           className="opt"
           disabled={busy}

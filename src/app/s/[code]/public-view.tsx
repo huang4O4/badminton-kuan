@@ -1,9 +1,10 @@
 "use client";
 import { baht } from "@/components/ui";
 import { useEffect, useState } from "react";
-import { ConfirmEnd, CourtCard, GamesCard, QueueCard, useNow, WaitingBox } from "@/components/court";
+import { ConfirmEnd, CourtCard, GamesCard, QueueCard, TeamQueueCard } from "@/components/court";
 import { Lv, thaiDate, timeRange } from "@/components/ui";
 import Splash from "@/components/splash";
+import { RankTab, Tabs, type Tab } from "@/components/rank";
 import type { SessionInfo, SessionState } from "@/lib/types";
 
 type PublicState = Omit<SessionState, "session"> & { session: Omit<SessionInfo, "id"> };
@@ -12,14 +13,14 @@ type PublicState = Omit<SessionState, "session"> & { session: Omit<SessionInfo, 
 export default function PublicView({ code, initial }: { code: string; initial: PublicState }) {
   const [st, setSt] = useState(initial);
   const [online, setOnline] = useState(true);
-  const now = useNow(initial.serverTime);
   const [endCourt, setEndCourt] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<Tab>("queue");
   const [toast, setToast] = useState("");
-  async function endGame(matchId: string) {
+  async function endGame(matchId: string, winner: "A" | "B") {
     setBusy(true);
     try {
-      const r = await fetch(`/api/public/${code}/end`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ matchId }) });
+      const r = await fetch(`/api/public/${code}/end`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ matchId, winner }) });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data.error ?? "เกิดข้อผิดพลาด");
       setSt(data.state as PublicState);
@@ -65,6 +66,8 @@ export default function PublicView({ code, initial }: { code: string; initial: P
         <p>{[s.location, `${thaiDate(s.play_date)} ${timeRange(s.start_time, s.end_time)}`].filter(Boolean).join(" · ")}</p>
       </div>
       <div className="wrap" style={{ paddingBottom: 30 }}>
+        {s.status !== "scheduled" && <Tabs tab={tab} onTab={setTab} />}
+        {s.status !== "scheduled" && tab === "rank" ? <RankTab st={st} /> : (<>
         <div className="card row">
           <b>ค่าใช้จ่าย คนละ {baht(st.perPerson)} บาท</b>
           <span className="mut">{st.headcount} คน</span>
@@ -81,7 +84,7 @@ export default function PublicView({ code, initial }: { code: string; initial: P
         {s.status === "ended" && <div className="card"><b>ก๊วนนี้จบแล้ว</b><p className="mut">เล่นทั้งหมด {st.gamesFinished} เกม</p></div>}
         {s.status === "live" &&
           st.courts.map((c) => (
-            <CourtCard key={c.courtNo} court={c} emptyText="คอร์ทว่าง · รอผู้จัดจัดคู่" waitingBox={<WaitingBox court={c} />}>
+            <CourtCard key={c.courtNo} court={c} emptyText="คอร์ทว่าง · รอผู้จัดจัดคู่">
               {c.match && !c.match.started && (
                 <p className="mut" style={{ marginTop: 8 }}>
                   {c.match.busy.length
@@ -94,7 +97,18 @@ export default function PublicView({ code, initial }: { code: string; initial: P
               )}
             </CourtCard>
           ))}
-        {s.status === "live" && <QueueCard queue={st.queue} nextAuto={st.nextAuto} now={now} />}
+        {s.status === "live" && st.teams.length > 0 && (
+          <>
+            <div className="h">คิวทีมรอ</div>
+            <TeamQueueCard teams={st.teams} players={st.players} />
+          </>
+        )}
+        {s.status === "live" && (
+          <>
+            <div className="h">คิวผู้เล่น</div>
+            <QueueCard queue={st.queue} />
+          </>
+        )}
         {s.status === "live" && st.resting.length > 0 && (
           <div className="card">
             <b>พักอยู่</b>
@@ -102,18 +116,21 @@ export default function PublicView({ code, initial }: { code: string; initial: P
           </div>
         )}
         {s.status !== "scheduled" && <GamesCard players={st.players} />}
+        </>)}
       </div>
       {endCourt !== null && st.courts[endCourt - 1]?.match?.started && (
         <ConfirmEnd
           court={st.courts[endCourt - 1]}
+          teams={st.teams}
           nextAuto={st.nextAuto}
           players={st.players}
           busy={busy}
           onCancel={() => setEndCourt(null)}
-          onConfirm={() => {
+          subtitle="ผู้เล่นกดบันทึกผลได้"
+          onConfirm={(winner) => {
             const m = st.courts[endCourt - 1].match!;
             setEndCourt(null);
-            endGame(m.id);
+            endGame(m.id, winner);
           }}
         />
       )}
