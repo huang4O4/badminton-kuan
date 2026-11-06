@@ -124,7 +124,7 @@ export function RankTab({ st, busy, onFixWinner }: { st: Pick<SessionState, "ran
                   {g.winner ? (
                     <div className="match"><span className="win">ชนะ {names(win)}</span> <span className="lose">แพ้ {names(lose)}</span></div>
                   ) : (
-                    <div className="match"><span className="lose">ไม่มีผล · {names(g.teamA)} VS {names(g.teamB)}</span></div>
+                    <div className="match"><span className="lose">{g.autoClosed ? "ปิดอัตโนมัติ · ไม่นับแรงค์" : "ไม่มีผล"} · {names(g.teamA)} VS {names(g.teamB)}</span></div>
                   )}
                   <div className="fix"><button className="btn sm ghost" disabled={busy} onClick={() => setFix(g)}>✎ แก้ผู้ชนะ</button></div>
                 </div>

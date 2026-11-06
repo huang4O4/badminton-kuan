@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ConfirmEnd, CourtCard, GamesCard, QueueCard, TeamQueueCard, teamPoints } from "@/components/court";
 import { LevelPicker } from "@/components/level-picker";
+import { CourtNumbersEditor, courtNumbersValid } from "@/components/court-numbers";
 import { RankTab, Tabs, type Tab } from "@/components/rank";
 import { BottomNav, Lv, thaiDate, timeRange } from "@/components/ui";
-import { api } from "@/lib/client";
+import { api, bangkokToday } from "@/lib/client";
+import { reopenError } from "@/lib/reopen";
 import { busyHint, reservableGroups } from "@/lib/reservations";
 import { LEVEL_POINTS, LEVELS, type Level } from "@/lib/levels";
 import type { QueueTeamView, SessionPlayerView, SessionState } from "@/lib/types";
@@ -21,7 +23,7 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState("");
   const [sheet, setSheet] = useState<
-    null | "saved" | "settings" | "players" | { edit: { matchId: string; out: SessionPlayerView } } | { team: QueueTeamView | null } | { menu: SessionPlayerView }
+    null | "saved" | "settings" | "players" | "reopen" | { edit: { matchId: string; out: SessionPlayerView } } | { team: QueueTeamView | null } | { menu: SessionPlayerView }
   >(null);
   const [endCourt, setEndCourt] = useState<number | null>(null);
   const [tab, setTab] = useState<Tab>("queue");
@@ -102,7 +104,7 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
         <div className="card row" onClick={() => setSheet("settings")} style={{ cursor: "pointer" }}>
           <div>
             <b>ค่าใช้จ่าย คนละ {baht(st.perPerson)} บาท</b>
-            <p className="mut">ราคารวม {baht(Number(s.total_price))} ÷ {st.headcount} คน · {s.courts} คอร์ท</p>
+            <p className="mut">ราคารวม {baht(Number(s.total_price))} ÷ {st.headcount} คน · คอร์ท {s.court_numbers.join(", ")}</p>
           </div>
           <span className="pill">แก้ไข ✎</span>
         </div>
@@ -128,7 +130,7 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
                       <>
                         <div className="row" style={{ margin: "8px 0" }}>
                           <p className="mut">{m.busy.length ? `⏳ ${busyHint(m.busy.map((b) => nameOf(st, b.playerId)))}` : "✎ แตะชื่อเพื่อสลับฝั่ง / เปลี่ยนคน"}</p>
-                          <button className="x" style={{ fontSize: 12 }} disabled={busy} onClick={() => confirm(`เอาทีมนี้ออกจากคอร์ท ${c.courtNo}? (กลับไปที่เดิมในคิว)`) && act({ type: "cancel_game", matchId: m.id })}>✕ ยกเลิก</button>
+                          <button className="x" style={{ fontSize: 12 }} disabled={busy} onClick={() => confirm(`เอาทีมนี้ออกจากคอร์ท ${c.label}? (กลับไปที่เดิมในคิว)`) && act({ type: "cancel_game", matchId: m.id })}>✕ ยกเลิก</button>
                         </div>
                         <div className="row" style={{ gap: 12 }}>
                           <button className="btn" style={{ flex: 1 }} disabled={busy || m.busy.length > 0} onClick={() => act({ type: "start_game", matchId: m.id })}>▶ เริ่มเกม</button>
@@ -177,7 +179,7 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
             {s.status === "live" ? (
               <button className="btn red" disabled={busy} onClick={() => confirm("จบก๊วนวันนี้? เกมที่เล่นอยู่จะถูกนับว่าจบ") && act({ type: "end_session" })}>ปิดก๊วน</button>
             ) : (
-              <button className="btn" disabled={busy} onClick={() => act({ type: "reopen" })}>เปิดก๊วนอีกครั้ง</button>
+              <button className="btn" disabled={busy} onClick={() => setSheet("reopen")}>เปิดก๊วนอีกครั้ง</button>
             )}
             <p className="mut" style={{ textAlign: "center", marginTop: 10 }}>เล่นไปแล้ว {st.gamesFinished} เกม</p>
           </>
@@ -197,6 +199,7 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
 
       {sheet === "saved" && <SavedSheet st={st} act={act} close={() => setSheet(null)} />}
       {sheet === "settings" && <SettingsSheet st={st} act={act} close={() => setSheet(null)} />}
+      {sheet === "reopen" && <ReopenSheet st={st} act={act} close={() => setSheet(null)} />}
       {sheet === "players" && (
         <Sheet close={() => setSheet(null)} title="จัดการผู้เล่น">
           <Setup st={st} act={act} busy={busy} openSaved={() => setSheet("saved")} cycleLevel={cycleLevel} embedded />
@@ -259,18 +262,6 @@ function Setup({ st, act, busy, openSaved, cycleLevel, embedded }: { st: Session
   const statusLabel: Record<string, string> = { waiting: "รอคิว", playing: "กำลังเล่น", resting: "พัก", left: "กลับแล้ว" };
   return (
     <>
-      {!embedded && (
-        <div className="card">
-          <div className="row">
-            <b>จำนวนคอร์ท</b>
-            <div className="row" style={{ gap: 14 }}>
-              <button className="step" disabled={busy} onClick={() => act({ type: "settings", patch: { courts: Math.max(1, s.courts - 1) } })}>−</button>
-              <b style={{ fontSize: 22 }}>{s.courts}</b>
-              <button className="step on" disabled={busy} onClick={() => act({ type: "settings", patch: { courts: Math.min(10, s.courts + 1) } })}>＋</button>
-            </div>
-          </div>
-        </div>
-      )}
       <div className="card">
         <b>เพิ่มผู้เล่น</b>
         <input className="inp" placeholder="ชื่อเล่น เช่น บอล" style={{ margin: "10px 0" }} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
@@ -340,22 +331,40 @@ function SavedSheet({ st, act, close }: { st: SessionState; act: Act; close: () 
   );
 }
 
+/** เปิดก๊วนอีกครั้ง: pick the new date/times (default today, previous times); เลิก must still be ahead. */
+function ReopenSheet({ st, act, close }: { st: SessionState; act: Act; close: () => void }) {
+  const s = st.session;
+  const [f, setF] = useState({ play_date: bangkokToday(), start_time: s.start_time?.slice(0, 5) ?? "", end_time: s.end_time?.slice(0, 5) ?? "" });
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  const [openedAt] = useState(() => Date.now()); // checked again on the server at confirm time
+  const err = reopenError(f.play_date, f.end_time, openedAt);
+  return (
+    <Sheet title="เปิดก๊วนอีกครั้ง" close={close}>
+      <label className="f">วันที่</label>
+      <input className="inp" type="date" value={f.play_date} onChange={set("play_date")} />
+      <div className="row">
+        <div style={{ flex: 1 }}><label className="f">เวลาเริ่ม</label><input className="inp" type="time" value={f.start_time} onChange={set("start_time")} /></div>
+        <div style={{ flex: 1 }}><label className="f">เวลาเลิก</label><input className={`inp${err ? " bad" : ""}`} type="time" value={f.end_time} onChange={set("end_time")} /></div>
+      </div>
+      {err && <p className="hint-bad">⚠ {err}</p>}
+      <button className="btn" style={{ marginTop: 14 }} disabled={!!err} onClick={async () => (await act({ type: "reopen", ...f })) && close()}>เปิดก๊วน</button>
+    </Sheet>
+  );
+}
+
 function SettingsSheet({ st, act, close }: { st: SessionState; act: Act; close: () => void }) {
   const s = st.session;
-  const [f, setF] = useState({ name: s.name, location: s.location ?? "", play_date: s.play_date, start_time: s.start_time?.slice(0, 5) ?? "", end_time: s.end_time?.slice(0, 5) ?? "", total_price: String(s.total_price), courts: s.courts });
+  const [f, setF] = useState({ name: s.name, location: s.location ?? "", play_date: s.play_date, start_time: s.start_time?.slice(0, 5) ?? "", end_time: s.end_time?.slice(0, 5) ?? "", total_price: String(s.total_price) });
+  const [nums, setNums] = useState(s.court_numbers.map(String));
+  const playing = new Set(st.courts.filter((c) => c.match).map((c) => c.courtNo));
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
   return (
     <Sheet title="ตั้งค่าก๊วน" close={close}>
       <label className="f">ราคารวม (บาท)</label>
       <input className="inp" inputMode="decimal" value={f.total_price} onChange={set("total_price")} />
       <p className="mut" style={{ marginTop: 4 }}>หารเท่ากัน {st.headcount} คน</p>
-      <div className="row" style={{ marginTop: 12 }}>
-        <b>จำนวนคอร์ท</b>
-        <div className="row" style={{ gap: 14 }}>
-          <button className="step" onClick={() => setF({ ...f, courts: Math.max(1, f.courts - 1) })}>−</button>
-          <b style={{ fontSize: 22 }}>{f.courts}</b>
-          <button className="step on" onClick={() => setF({ ...f, courts: Math.min(10, f.courts + 1) })}>＋</button>
-        </div>
+      <div style={{ marginTop: 12 }}>
+        <CourtNumbersEditor value={nums} onChange={setNums} playing={playing} minCount={Math.max(0, ...playing)} />
       </div>
       <label className="f">ชื่อก๊วน</label>
       <input className="inp" value={f.name} onChange={set("name")} />
@@ -367,7 +376,7 @@ function SettingsSheet({ st, act, close }: { st: SessionState; act: Act; close: 
         <div style={{ flex: 1 }}><label className="f">เริ่ม</label><input className="inp" type="time" value={f.start_time} onChange={set("start_time")} /></div>
         <div style={{ flex: 1 }}><label className="f">เลิก</label><input className="inp" type="time" value={f.end_time} onChange={set("end_time")} /></div>
       </div>
-      <button className="btn" style={{ marginTop: 14 }} onClick={async () => (await act({ type: "settings", patch: { ...f, total_price: Number(f.total_price || 0) } })) && close()}>บันทึก</button>
+      <button className="btn" style={{ marginTop: 14 }} disabled={!courtNumbersValid(nums)} onClick={async () => (await act({ type: "settings", patch: { ...f, court_numbers: nums, total_price: Number(f.total_price || 0) } })) && close()}>บันทึก</button>
     </Sheet>
   );
 }
@@ -390,7 +399,7 @@ function EditSheet({ st, matchId, out, act, close }: { st: SessionState; matchId
     <div className="sheet-bg" onClick={close}>
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
         <div className="grab" />
-        <b style={{ fontSize: 18 }}>แก้คู่ · คอร์ท {court.courtNo}</b>
+        <b style={{ fontSize: 18 }}>แก้คู่ · คอร์ท {court.label}</b>
         <p className="mut" style={{ margin: "4px 0 12px" }}>เลือกแล้ว: <Lv level={out.level} /> <b>{out.nickname}</b> (ทีม {inA ? "A" : "B"})</p>
 
         <button className={`opt${mode === "side" ? " on" : ""}`} onClick={() => setMode("side")}>

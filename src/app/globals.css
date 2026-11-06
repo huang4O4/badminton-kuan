@@ -253,3 +253,21 @@ label.f { display: block; font-size: 13px; font-weight: 700; margin: 10px 0 6px;
 .hitem .match .lose { color: var(--muted); }
 .hitem .fix { margin-top: 8px; }
 .hitem .fix .btn { height: 34px; font-size: 12px; }
+
+/* Booked court numbers editor */
+.court-nums { margin-top: 14px; }
+.court-nums .flab { font-family: var(--font-kanit), "Kanit", sans-serif; font-size: 13px; font-weight: 700; margin-bottom: 8px; display: block; }
+.court-nums .row-nums { display: flex; flex-wrap: wrap; gap: 8px; }
+.court-nums .num { flex: 1 0 56px; max-width: 25%; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.court-nums .num .slot { font-size: 10px; color: var(--muted); font-family: var(--font-kanit), "Kanit", sans-serif; font-weight: 600; }
+.court-nums .num input { width: 100%; height: 48px; text-align: center; font-size: 20px; font-weight: 800; font-family: var(--font-kanit), "Kanit", sans-serif; border: 1.5px solid var(--line); border-radius: 6px; background: #fff; box-shadow: var(--shadow-sm); color: var(--ink); padding: 0 4px; }
+.court-nums .num input.err { border-color: #ef4444; background: #fef2f2; color: #b91c1c; box-shadow: 0 0 0 3px rgba(239,68,68,.12); }
+.court-nums .num.locked input { background: #f3f4f6; }
+.court-nums .hint-err { margin-top: 8px; font-size: 12px; color: #b91c1c; font-weight: 600; font-family: var(--font-kanit), "Kanit", sans-serif; }
+.court-nums .hint-ok { margin-top: 8px; font-size: 12px; color: var(--muted); }
+.court-nums .hint-live { margin-top: 10px; font-size: 12px; background: #f4f4f4; color: var(--muted); border-radius: 6px; padding: 8px 12px; line-height: 1.45; }
+.badge-play { display: inline-block; font-size: 9px; font-weight: 700; font-family: var(--font-kanit), "Kanit", sans-serif; background: var(--play); color: #fff; border-radius: 3px; padding: 1px 5px; }
+
+/* Reopen sheet */
+.inp.bad { border-color: #ef4444; background: #fef2f2; }
+.hint-bad { margin-top: 8px; font-size: 12px; color: #b91c1c; font-weight: 600; font-family: var(--font-kanit), "Kanit", sans-serif; }

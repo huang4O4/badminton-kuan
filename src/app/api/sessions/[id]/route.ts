@@ -33,7 +33,8 @@ export async function POST(req: Request, { params }: Ctx) {
         await audit(user, "session_end", id);
         break;
       case "reopen":
-        await engine.startSession(id);
+        if (s.status !== "ended") throw new HttpError(400, "ก๊วนนี้ยังไม่จบ");
+        await engine.reopenSession(id, { play_date: b.play_date, start_time: b.start_time, end_time: b.end_time });
         break;
       case "fill":
         await engine.fillCourts(id);

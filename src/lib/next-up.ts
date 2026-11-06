@@ -5,7 +5,7 @@ import type { CourtView, QueueTeamView, SessionPlayerView } from "./types";
  * (ready now, or only waiting for people on this very court), else the next auto pick.
  */
 export function nextUpText(court: CourtView, teams: QueueTeamView[], nextAuto: string[], players: SessionPlayerView[]): string {
-  const t = teams.find((x) => x.ready || (x.busy.length > 0 && x.busy.every((b) => b.courtNo === court.courtNo)));
+  const t = teams.find((x) => x.ready || (x.busy.length > 0 && x.busy.every((b) => b.courtNo === court.label)));
   if (t) {
     const names = [...t.teamA, ...t.teamB].map((p) => p.nickname);
     const missing = 4 - names.length;

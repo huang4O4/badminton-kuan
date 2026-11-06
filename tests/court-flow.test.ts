@@ -64,7 +64,7 @@ describe("waiting teams (ทีมรอ) per court", () => {
 describe("confirm text: who comes in next", () => {
   const sp = (id: string, nickname: string): SessionPlayerView => ({ id: `sp-${id}`, playerId: id, nickname, level: "N", status: "waiting", gamesPlayed: 0, queuedAt: "2026-11-04T10:00:00Z", queuedTeam: null });
   const players = [sp("a", "เมย์"), sp("b", "แบงค์"), sp("c", "ปุ้ย"), sp("d", "โอ๊ต")];
-  const court: CourtView = { courtNo: 3, match: null };
+  const court: CourtView = { courtNo: 3, label: 3, match: null };
   const team = (over: Partial<QueueTeamView>): QueueTeamView => ({ id: "t1", no: 1, teamA: [players[0], players[1]], teamB: [players[2]], busy: [], ready: true, ...over });
 
   it("names the first ready waiting team", () => {
@@ -73,6 +73,10 @@ describe("confirm text: who comes in next", () => {
   it("a team only waiting for people on this court counts too", () => {
     expect(nextUpText(court, [team({ ready: false, busy: [{ playerId: "a", courtNo: 3 }] })], [], players)).toContain("ทีมถัดไป #1");
     expect(nextUpText(court, [team({ ready: false, busy: [{ playerId: "a", courtNo: 1 }] })], ["a", "b", "c", "d"], players)).toBe("คู่ถัดไป: เมย์ · แบงค์ · ปุ้ย · โอ๊ต");
+  });
+  it("compares the booked court number, not the slot", () => {
+    const c5: CourtView = { courtNo: 1, label: 5, match: null };
+    expect(nextUpText(c5, [team({ ready: false, busy: [{ playerId: "a", courtNo: 5 }] })], [], players)).toContain("ทีมถัดไป #1");
   });
   it("otherwise names the next auto pick", () => {
     expect(nextUpText(court, [], ["a", "b", "c", "d"], players)).toBe("คู่ถัดไป: เมย์ · แบงค์ · ปุ้ย · โอ๊ต");

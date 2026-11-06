@@ -70,7 +70,7 @@ export default function PublicView({ code, initial }: { code: string; initial: P
         {s.status !== "scheduled" && tab === "rank" ? <RankTab st={st} /> : (<>
         <div className="card row">
           <b>ค่าใช้จ่าย คนละ {baht(st.perPerson)} บาท</b>
-          <span className="mut">{st.headcount} คน</span>
+          <span className="mut">{st.headcount} คน · คอร์ท {s.court_numbers.join(", ")}</span>
         </div>
         {s.status === "scheduled" && (
           <div className="card">

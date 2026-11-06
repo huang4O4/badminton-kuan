@@ -5,11 +5,13 @@ import { isLevel, type Level } from "./levels";
 import { bestSplit, buildHistory, nextAutoFour, perPersonCost, sortQueue, type PastMatch, type QueuePlayer } from "./pairing";
 import { requeueAtStart } from "./queue-reset";
 import { busyInMatch, canReserve, liveCourtOf } from "./reservations";
+import { courtNumbers, labelOf, parseCourtNumbers } from "./courts";
 import { computeRanking } from "./ranking";
+import { reopenError } from "./reopen";
 import { moveTeam, pickNext, queuedIds, teamIsReady, type QueueTeam } from "./team-queue";
 import type { CourtView, FinishedGame, QueueTeamView, RankEntry, SessionInfo, SessionPlayerView, SessionState } from "./types";
 
-const SESSION_COLS = "id,organizer_id,name,play_date,start_time,end_time,location,courts,total_price,share_code,status,auto_start,updated_at";
+const SESSION_COLS = "id,organizer_id,name,play_date,start_time,end_time,location,courts,court_numbers,total_price,share_code,status,auto_start,updated_at";
 
 type Row = Record<string, unknown>;
 
@@ -104,10 +106,10 @@ export async function buildState(sessionRow: Row): Promise<SessionState> {
   const [players, live, finishedRows, teamRows] = await Promise.all([
     loadPlayers(sessionId),
     loadLiveMatches(sessionId),
-    db().from("matches").select("id,court_no,ended_at,winner_team,match_players(player_id,team)").eq("session_id", sessionId).eq("status", "finished").order("ended_at", { ascending: false }),
+    db().from("matches").select("id,court_no,ended_at,winner_team,auto_closed,match_players(player_id,team)").eq("session_id", sessionId).eq("status", "finished").order("ended_at", { ascending: false }),
     loadTeams(sessionId),
   ]);
-  const finished = check(finishedRows) as { id: string; court_no: number; ended_at: string | null; winner_team: "A" | "B" | null; match_players: { player_id: string; team: "A" | "B" }[] }[];
+  const finished = check(finishedRows) as { id: string; court_no: number; ended_at: string | null; winner_team: "A" | "B" | null; auto_closed?: boolean; match_players: { player_id: string; team: "A" | "B" }[] }[];
   for (const t of teamRows)
     for (const id of [...t.teamA, ...t.teamB]) {
       const p = players.find((x) => x.playerId === id);
@@ -116,6 +118,9 @@ export async function buildState(sessionRow: Row): Promise<SessionState> {
   const byPid = new Map(players.map((p) => [p.playerId, p]));
   const pick = (ids: string[]) => ids.map((id) => byPid.get(id)!).filter(Boolean);
   const courtsN = sessionRow.courts as number;
+  const nums = courtNumbers(sessionRow.court_numbers, courtsN);
+  const lab = (slot: number) => labelOf(nums, slot);
+  const labBusy = (b: { playerId: string; courtNo: number }[]) => b.map((x) => ({ ...x, courtNo: lab(x.courtNo) }));
   const onCourt = liveCourtOf(live);
   const courts: CourtView[] = [];
   const maxCourt = Math.max(courtsN, ...live.map((m) => m.court_no));
@@ -123,12 +128,13 @@ export async function buildState(sessionRow: Row): Promise<SessionState> {
     const m = live.find((x) => x.court_no === c);
     courts.push({
       courtNo: c,
+      label: lab(c),
       match: m
         ? {
             id: m.id,
             started: m.started !== false,
             startedAt: m.started_at,
-            busy: busyInMatch(live, m.id),
+            busy: labBusy(busyInMatch(live, m.id)),
             teamA: pick(m.match_players.filter((x) => x.team === "A").map((x) => x.player_id)),
             teamB: pick(m.match_players.filter((x) => x.team === "B").map((x) => x.player_id)),
           }
@@ -145,12 +151,12 @@ export async function buildState(sessionRow: Row): Promise<SessionState> {
       no: i + 1,
       teamA: pick(t.teamA),
       teamB: pick(t.teamB),
-      busy: ids.filter((id) => byPid.get(id)?.status === "playing" && onCourt.has(id)).map((id) => ({ playerId: id, courtNo: onCourt.get(id)! })),
+      busy: ids.filter((id) => byPid.get(id)?.status === "playing" && onCourt.has(id)).map((id) => ({ playerId: id, courtNo: lab(onCourt.get(id)!) })),
       ready: teamIsReady(t, pool),
     };
   });
   const idsOf = (m: (typeof finished)[number], t: "A" | "B") => m.match_players.filter((x) => x.team === t).map((x) => x.player_id);
-  const history: FinishedGame[] = finished.map((m) => ({ id: m.id, courtNo: m.court_no, endedAt: m.ended_at, winner: m.winner_team, teamA: pick(idsOf(m, "A")), teamB: pick(idsOf(m, "B")) }));
+  const history: FinishedGame[] = finished.map((m) => ({ id: m.id, courtNo: lab(m.court_no), endedAt: m.ended_at, winner: m.winner_team, autoClosed: m.auto_closed === true, teamA: pick(idsOf(m, "A")), teamB: pick(idsOf(m, "B")) }));
   const r = computeRanking(players, finished.map((m) => ({ winner: m.winner_team, teamA: idsOf(m, "A"), teamB: idsOf(m, "B") })));
   const entry = (x: (typeof r.ranked)[number]): RankEntry => ({ playerId: x.player.playerId, nickname: x.player.nickname, level: x.player.level, wins: x.wins, losses: x.losses, matches: x.matches, winRate: x.winRate, rank: x.rank });
   const rank = { ranked: r.ranked.map(entry), unranked: r.unranked.map(entry) };
@@ -164,6 +170,7 @@ export async function buildState(sessionRow: Row): Promise<SessionState> {
     end_time: (sessionRow.end_time as string | null) ?? null,
     location: (sessionRow.location as string | null) ?? null,
     courts: courtsN,
+    court_numbers: nums,
     total_price: total,
     share_code: sessionRow.share_code as string,
     status: sessionRow.status as SessionInfo["status"],
@@ -476,20 +483,34 @@ export async function startSession(sessionId: string) {
   await fillCourts(sessionId);
 }
 
+/** เปิดก๊วนอีกครั้ง: set the new date/times (เลิก must still be ahead, Bangkok time), then go live like start. */
+export async function reopenSession(sessionId: string, input: { play_date?: unknown; start_time?: unknown; end_time?: unknown }) {
+  const play_date = String(input.play_date ?? "");
+  const end_time = String(input.end_time ?? "");
+  const start_time = input.start_time ? String(input.start_time) : null;
+  if (start_time !== null && !/^\d{2}:\d{2}(:\d{2})?$/.test(start_time)) throw new HttpError(400, "เวลาเริ่มไม่ถูกต้อง");
+  const err = reopenError(play_date, end_time, Date.now());
+  if (err) throw new HttpError(400, err);
+  check(await db().from("sessions").update({ play_date, start_time, end_time }).eq("id", sessionId).eq("status", "ended"));
+  await startSession(sessionId);
+}
+
 export async function endSession(sessionId: string) {
   for (const m of await loadLiveMatches(sessionId)) await finishMatch(sessionId, m.id, m.started === false ? "cancelled" : "finished");
   check(await db().from("queue_teams").delete().eq("session_id", sessionId));
   check(await db().from("sessions").update({ status: "ended" }).eq("id", sessionId));
 }
 
-export async function updateSettings(sessionId: string, patch: { courts?: number; total_price?: number; name?: string; location?: string | null; play_date?: string; start_time?: string | null; end_time?: string | null }) {
+export async function updateSettings(sessionId: string, patch: { courts?: number; court_numbers?: unknown; total_price?: number; name?: string; location?: string | null; play_date?: string; start_time?: string | null; end_time?: string | null }) {
   const clean: Row = {};
-  if (patch.courts !== undefined) {
-    const c = Math.round(Number(patch.courts));
-    if (!(c >= 1 && c <= 10)) throw new HttpError(400, "จำนวนคอร์ท 1-10");
+  if (patch.court_numbers !== undefined) {
+    // one booked number per court slot; − removes the last slot, which must not have a game on it
+    const r = parseCourtNumbers(patch.court_numbers);
+    if (!r.ok) throw new HttpError(400, r.error);
     const live = await loadLiveMatches(sessionId);
-    if (live.some((m) => m.court_no > c)) throw new HttpError(400, "มีเกมที่ยังเล่นอยู่ในคอร์ทที่จะลด รอจบเกมก่อน");
-    clean.courts = c;
+    if (live.some((m) => m.court_no > r.numbers.length)) throw new HttpError(400, "คอร์ทที่มีเกมอยู่ลบไม่ได้ รอจบเกมก่อน (เปลี่ยนเลขได้)");
+    clean.courts = r.numbers.length;
+    clean.court_numbers = r.numbers;
   }
   if (patch.total_price !== undefined) {
     const t = Number(patch.total_price);

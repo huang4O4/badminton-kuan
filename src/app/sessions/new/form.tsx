@@ -3,10 +3,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api, bangkokToday } from "@/lib/client";
+import { CourtNumbersEditor, courtNumbersValid } from "@/components/court-numbers";
 
 export default function NewSessionForm() {
   const router = useRouter();
-  const [f, setF] = useState({ name: "", play_date: bangkokToday(), start_time: "18:00", end_time: "21:00", location: "", courts: 3, total_price: "" });
+  const [f, setF] = useState({ name: "", play_date: bangkokToday(), start_time: "18:00", end_time: "21:00", location: "", total_price: "" });
+  const [nums, setNums] = useState(["1", "2", "3"]);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
@@ -16,7 +18,7 @@ export default function NewSessionForm() {
     setBusy(true);
     setErr("");
     try {
-      const r = await api<{ id: string }>("/api/sessions", "POST", { ...f, total_price: Number(f.total_price || 0) });
+      const r = await api<{ id: string }>("/api/sessions", "POST", { ...f, court_numbers: nums, total_price: Number(f.total_price || 0) });
       router.push(`/sessions/${r.id}`);
     } catch (e) {
       setErr((e as Error).message);
@@ -42,21 +44,14 @@ export default function NewSessionForm() {
           </div>
         </div>
         <div className="card">
-          <div className="row">
-            <b>จำนวนคอร์ท</b>
-            <div className="row" style={{ gap: 14 }}>
-              <button type="button" className="step" onClick={() => setF({ ...f, courts: Math.max(1, f.courts - 1) })}>−</button>
-              <b style={{ fontSize: 22 }}>{f.courts}</b>
-              <button type="button" className="step on" onClick={() => setF({ ...f, courts: Math.min(10, f.courts + 1) })}>＋</button>
-            </div>
-          </div>
+          <CourtNumbersEditor value={nums} onChange={setNums} />
         </div>
         <div className="card">
           <label className="f" style={{ marginTop: 0 }}>ราคารวม (บาท)</label>
           <input className="inp" inputMode="decimal" value={f.total_price} onChange={set("total_price")} placeholder="ค่าคอร์ท + ค่าลูก รวมทั้งหมด" />
           <p className="mut" style={{ marginTop: 6 }}>ระบบจะหารเท่ากันตามจำนวนคนในก๊วน แก้ไขทีหลังได้</p>
         </div>
-        <button className="btn" disabled={busy}>{busy ? "กำลังสร้าง…" : "ถัดไป: เพิ่มผู้เล่น"}</button>
+        <button className="btn" disabled={busy || !courtNumbersValid(nums)}>{busy ? "กำลังสร้าง…" : "ถัดไป: เพิ่มผู้เล่น"}</button>
       </form>
     </>
   );

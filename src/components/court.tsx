@@ -93,8 +93,8 @@ export function CourtCard({ court, onTapPlayer, emptyText, children }: { court: 
     <div className="card">
       <div className="court-head">
         <div className="court-id">
-          <div className={`court-no${tone}`}>{court.courtNo}</div>
-          <div><div className="lab">COURT</div><div className="name">คอร์ท {court.courtNo}</div></div>
+          <div className={`court-no${tone}`}>{court.label}</div>
+          <div><div className="lab">COURT</div><div className="name">คอร์ท {court.label}</div></div>
         </div>
         <StateBadge court={court} />
       </div>
@@ -221,7 +221,7 @@ export function ConfirmEnd({ court, teams, nextAuto, players, busy, subtitle, on
       <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         <div className="grab" />
         <h2 className="sheet-h">ใครชนะ?</h2>
-        <p className="sheet-sub">คอร์ท {court.courtNo} · {subtitle ?? "แตะเลือกทีมที่ชนะ"}</p>
+        <p className="sheet-sub">คอร์ท {court.label} · {subtitle ?? "แตะเลือกทีมที่ชนะ"}</p>
         <div className="wpick">
           <PickTeam label="ทีม A" players={court.match.teamA} selected={winner === "A"} onPick={() => setWinner("A")} />
           <div className="pick-vs">VS</div>

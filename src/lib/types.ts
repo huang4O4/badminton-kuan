@@ -15,7 +15,10 @@ export interface SessionPlayerView {
 }
 
 export interface CourtView {
+  /** court slot 1..N (what the API actions take) */
   courtNo: number;
+  /** the booked court number shown to people ("คอร์ท 5") */
+  label: number;
   /** null = ว่าง; started false = รอเริ่ม; started true = กำลังเล่น */
   match: null | {
     id: string;
@@ -49,6 +52,8 @@ export interface SessionInfo {
   end_time: string | null;
   location: string | null;
   courts: number;
+  /** booked court number per slot (length = courts) */
+  court_numbers: number[];
   total_price: number;
   share_code: string;
   status: "scheduled" | "live" | "ended";
@@ -74,6 +79,8 @@ export interface FinishedGame {
   courtNo: number;
   endedAt: string | null;
   winner: "A" | "B" | null;
+  /** ended by the system (session closed after its end time): no winner, not counted */
+  autoClosed: boolean;
   teamA: SessionPlayerView[];
   teamB: SessionPlayerView[];
 }

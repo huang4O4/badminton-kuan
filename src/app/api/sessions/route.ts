@@ -1,5 +1,6 @@
 import { apiUser, assertSameOrigin, handleApiError, HttpError } from "@/lib/auth";
 import { audit, db } from "@/lib/db";
+import { parseCourtNumbers } from "@/lib/courts";
 import { newShareCode } from "@/lib/engine";
 
 export async function POST(req: Request) {
@@ -9,8 +10,9 @@ export async function POST(req: Request) {
     const b = await req.json();
     const name = String(b.name ?? "").trim().slice(0, 80);
     if (!name) throw new HttpError(400, "กรุณาใส่ชื่อก๊วน");
-    const courts = Math.round(Number(b.courts ?? 3));
-    if (!(courts >= 1 && courts <= 10)) throw new HttpError(400, "จำนวนคอร์ท 1-10");
+    const nums = parseCourtNumbers(b.court_numbers ?? [1, 2, 3]);
+    if (!nums.ok) throw new HttpError(400, nums.error);
+    const courts = nums.numbers.length;
     const total = Number(b.total_price ?? 0);
     if (!(total >= 0 && total < 1_000_000)) throw new HttpError(400, "ราคาไม่ถูกต้อง");
     const { count } = await db().from("sessions").select("id", { count: "exact", head: true }).eq("organizer_id", user.id);
@@ -25,6 +27,7 @@ export async function POST(req: Request) {
         end_time: b.end_time || null,
         location: b.location ? String(b.location).slice(0, 120) : null,
         courts,
+        court_numbers: nums.numbers,
         total_price: total,
         share_code: newShareCode(),
       })

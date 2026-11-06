@@ -51,7 +51,7 @@ export function busyHint(names: string[]): string {
  */
 export function reservableGroups<T extends { playerId: string; status: string; queuedTeam: string | null }>(
   queue: T[],
-  courts: { courtNo: number; match: null | { started: boolean; teamA: T[]; teamB: T[] } }[],
+  courts: { label: number; match: null | { started: boolean; teamA: T[]; teamB: T[] } }[],
   teamId: string | null,
 ): { label: string; players: T[] }[] {
   const ok = (p: T) => !p.queuedTeam || p.queuedTeam === teamId;
@@ -61,7 +61,7 @@ export function reservableGroups<T extends { playerId: string; status: string; q
   for (const c of courts) {
     if (!c.match?.started) continue;
     const ps = [...c.match.teamA, ...c.match.teamB].filter((p) => ok(p) && !waitingIds.has(p.playerId));
-    if (ps.length) groups.push({ label: `กำลังเล่นคอร์ท ${c.courtNo}`, players: ps });
+    if (ps.length) groups.push({ label: `กำลังเล่นคอร์ท ${c.label}`, players: ps });
   }
   return groups;
 }

@@ -23,9 +23,9 @@ describe("waiting team (ทีมรอ) with players still on court", () => {
     const sp = (id: string, status: string, queuedTeam: string | null = null) => ({ playerId: id, status, queuedTeam });
     const queue = [sp("a", "waiting"), sp("b", "waiting", "t4"), sp("c", "waiting", "t1")];
     const courts = [
-      { courtNo: 2, match: { started: true, teamA: [sp("x", "playing"), sp("y", "playing", "t4")], teamB: [sp("z", "playing"), sp("w", "playing")] } },
-      { courtNo: 3, match: { started: false, teamA: [sp("k", "playing")], teamB: [] } },
-      { courtNo: 1, match: null },
+      { label: 2, match: { started: true, teamA: [sp("x", "playing"), sp("y", "playing", "t4")], teamB: [sp("z", "playing"), sp("w", "playing")] } },
+      { label: 3, match: { started: false, teamA: [sp("k", "playing")], teamB: [] } },
+      { label: 1, match: null },
     ];
     expect(reservableGroups(queue, courts, null)[0].players.map((p) => p.playerId)).toEqual(["a"]);
     const g = reservableGroups(queue, courts, "t1");
