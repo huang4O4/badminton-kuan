@@ -292,6 +292,7 @@ label.f { display: block; font-size: 13px; font-weight: 700; margin: 10px 0 6px;
 .login-chip { display: inline-flex; align-items: center; gap: 6px; background: #fff; color: #111; border: 1.5px solid var(--line); border-radius: 99px; padding: 4px 10px 4px 4px; font-size: 12px; font-weight: 700; font-family: var(--font-kanit), "Kanit", sans-serif; flex: none; white-space: nowrap; box-shadow: var(--shadow-sm); text-decoration: none; cursor: pointer; }
 .login-chip .line-ico { width: 22px; height: 22px; border-radius: 50%; background: #06c755; color: #fff; display: grid; place-items: center; font-size: 11px; font-weight: 800; }
 .login-chip.me { padding: 3px 10px 3px 3px; }
+.top a.login-chip { color: #111; } /* beat ".top a" (header link colour = near-white) */
 .av { width: 28px; height: 28px; border-radius: 50%; flex: none; object-fit: cover; display: grid; place-items: center; font-family: var(--font-kanit), "Kanit", sans-serif; font-weight: 800; font-size: 11px; color: #fff; border: 1.5px solid #fff; box-shadow: 0 0 0 1px var(--line); background: #0d9488; }
 .av.lg { width: 64px; height: 64px; font-size: 22px; border-width: 2px; }
 .av.md { width: 40px; height: 40px; font-size: 14px; }
