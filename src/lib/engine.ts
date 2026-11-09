@@ -8,6 +8,7 @@ import { busyInMatch, canReserve, liveCourtOf } from "./reservations";
 import { courtNumbers, labelOf, parseCourtNumbers } from "./courts";
 import { computeRanking, countsForRank } from "./ranking";
 import { reopenError } from "./reopen";
+import { NEW_PLAYER_STATUS, ownStatusChange } from "./ready";
 import { canEndMatch, SHARE_CODE_RE, type LineProfile } from "./player-flow";
 import { moveTeam, pickNext, queuedIds, teamIsReady, type QueueTeam } from "./team-queue";
 import type { CourtView, FinishedGame, QueueTeamView, RankEntry, SessionInfo, SessionPlayerView, SessionState, Viewer } from "./types";
@@ -477,7 +478,7 @@ export async function addToSession(user: Organizer, sessionId: string, input: { 
   if (!ids.length) return;
   const saved = check(await db().from("players").select("id,level").eq("organizer_id", user.id).in("id", ids)) as Row[];
   const already = new Set((await loadPlayers(sessionId)).map((p) => p.playerId));
-  const rows = saved.filter((p) => !already.has(p.id as string)).map((p) => ({ session_id: sessionId, player_id: p.id, level: p.level, status: "waiting" }));
+  const rows = saved.filter((p) => !already.has(p.id as string)).map((p) => ({ session_id: sessionId, player_id: p.id, level: p.level, status: NEW_PLAYER_STATUS }));
   if (rows.length) check(await db().from("session_players").insert(rows));
   await autoFill(sessionId);
 }
@@ -621,4 +622,17 @@ export async function profileGangs(lineId: string): Promise<ProfileGang[]> {
     out.push({ sessionId: st.session.id, name: st.session.name, playDate: st.session.play_date, status: st.session.status, shareCode: st.session.share_code, rank, recent, me });
   }
   return out.sort((a, b) => b.playDate.localeCompare(a.playDate));
+}
+
+/** Share page: a logged-in player sets their OWN พร้อม / ไม่พร้อม in this session (same effect as the organizer's พัก). */
+export async function setOwnReady(code: string, viewer: Pick<Viewer, "player">, ready: boolean) {
+  if (!SHARE_CODE_RE.test(code)) throw new HttpError(404, "ไม่พบก๊วน");
+  const s = check(await db().from("sessions").select("id,status").eq("share_code", code).maybeSingle()) as Row | null;
+  if (!s) throw new HttpError(404, "ไม่พบก๊วน");
+  if (s.status === "ended") throw new HttpError(400, "ก๊วนนี้จบแล้ว");
+  const me = viewer.player?.playerId ?? null;
+  const sp = me ? (await loadPlayers(s.id as string)).find((p) => p.playerId === me) : undefined;
+  const d = ownStatusChange(me, sp, ready);
+  if (!d.ok) throw new HttpError(d.status, d.error);
+  if (d.change) await setResting(s.id as string, sp!.id, !ready);
 }

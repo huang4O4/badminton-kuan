@@ -9,6 +9,7 @@ import { CourtNumbersEditor, courtNumbersValid } from "@/components/court-number
 import { RankTab, Tabs, type Tab } from "@/components/rank";
 import { BottomNav, Lv, thaiDate, timeRange } from "@/components/ui";
 import { api, bangkokToday } from "@/lib/client";
+import { notReadyLabel } from "@/lib/ready";
 import { reopenError } from "@/lib/reopen";
 import { busyHint, reservableGroups } from "@/lib/reservations";
 import { LEVEL_LABEL, LEVEL_POINTS, LEVELS, type Level } from "@/lib/levels";
@@ -163,12 +164,12 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
 
             {st.resting.length > 0 && (
               <div className="card">
-                <b>พักอยู่ ({st.resting.length})</b>
+                <b>ไม่พร้อม ({st.resting.length})</b>
                 {st.resting.map((p) => (
                   <div className="q" key={p.id}>
                     <Lv level={p.level} /><span style={{ flex: 1 }}>{p.nickname}</span>
-                    <span className="mut">เล่น {p.gamesPlayed} เกม</span>
-                    <button className="pill" disabled={busy} onClick={() => act({ type: "rest", spId: p.id, resting: false })}>กลับมาเล่น</button>
+                    <span className="tagnr">{notReadyLabel(p.gamesPlayed)}</span>
+                    <button className="pill" disabled={busy} onClick={() => act({ type: "rest", spId: p.id, resting: false })}>✓ พร้อม</button>
                   </div>
                 ))}
               </div>
@@ -293,7 +294,6 @@ function LevelSheet({ p, busy, onSave, close }: { p: SessionPlayerView; busy: bo
 function Setup({ st, act, busy, openSaved, onLevel, embedded }: { st: SessionState; act: Act; busy: boolean; openSaved: () => void; onLevel: (p: SessionPlayerView) => void; embedded?: boolean }) {
   const [name, setName] = useState("");
   const [level, setLevel] = useState<Level | null>(null);
-  const s = st.session;
   async function add() {
     if (!name.trim() || !level) return;
     if (await act({ type: "add", nickname: name, level })) {
@@ -301,7 +301,8 @@ function Setup({ st, act, busy, openSaved, onLevel, embedded }: { st: SessionSta
       setLevel(null);
     }
   }
-  const statusLabel: Record<string, string> = { waiting: "รอคิว", playing: "กำลังเล่น", resting: "พัก", left: "กลับแล้ว" };
+  const ready = st.players.filter((p) => p.status === "waiting").length;
+  const notReady = st.players.filter((p) => p.status === "resting").length;
   return (
     <>
       <div className="card">
@@ -313,14 +314,21 @@ function Setup({ st, act, busy, openSaved, onLevel, embedded }: { st: SessionSta
       <div className="card">
         <div className="row">
           <b>รายชื่อในก๊วน ({st.players.length})</b>
+          <span className="mut">พร้อม {ready} · ไม่พร้อม {notReady}</span>
           <button className="pill" onClick={openSaved}>จากรายชื่อที่บันทึกไว้ ＋</button>
         </div>
-        <p className="mut" style={{ marginTop: 4 }}>แตะป้ายระดับเพื่อเปลี่ยนระดับ</p>
+        <p className="mut" style={{ marginTop: 4 }}>แตะป้ายระดับเพื่อเปลี่ยนระดับ · แตะสถานะเพื่อสลับ พร้อม/ไม่พร้อม</p>
         {st.players.map((p) => (
           <div className="q" key={p.id} style={p.status === "left" ? { opacity: 0.5 } : undefined}>
             <button style={{ background: "none", border: 0 }} disabled={busy} onClick={() => onLevel(p)} aria-label={`เปลี่ยนระดับ ${p.nickname}`}><Lv level={p.level} /></button>
             <span style={{ flex: 1 }}>{p.nickname}</span>
-            {s.status !== "scheduled" && <span className="mut">{statusLabel[p.status]}</span>}
+            {p.status === "waiting" || p.status === "resting" ? (
+              <button type="button" className={`stat-pill ${p.status === "waiting" ? "ok" : "no"}`} disabled={busy} onClick={() => act({ type: "rest", spId: p.id, resting: p.status === "waiting" })}>
+                <span className="d" />{p.status === "waiting" ? "พร้อม" : notReadyLabel(p.gamesPlayed)}
+              </button>
+            ) : (
+              <span className="mut">{p.status === "playing" ? "กำลังเล่น" : "กลับแล้ว"}</span>
+            )}
             {p.status === "left" ? (
               <button className="pill" disabled={busy} onClick={() => act({ type: "rejoin", spId: p.id })}>กลับมา</button>
             ) : (
@@ -531,7 +539,7 @@ function QueueMenu({ p, busy, act, close }: { p: SessionPlayerView; busy: boolea
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
         <div className="grab" />
         <p style={{ marginBottom: 12 }}><Lv level={p.level} /> <b style={{ fontSize: 18 }}>{p.nickname}</b> <span className="mut">เล่น {p.gamesPlayed} เกม{p.queuedTeam ? " · อยู่ในทีมรอ" : ""}</span></p>
-        <button className="opt" disabled={busy} onClick={async () => (await act({ type: "rest", spId: p.id, resting: true })) && close()}>😴 พัก <span className="mut" style={{ fontFamily: "var(--font-sarabun)" }}>ออกจากคิวชั่วคราว{p.queuedTeam ? " และออกจากทีมรอ" : ""}</span></button>
+        <button className="opt" disabled={busy} onClick={async () => (await act({ type: "rest", spId: p.id, resting: true })) && close()}>😴 ไม่พร้อม (พัก) <span className="mut" style={{ fontFamily: "var(--font-sarabun)" }}>ออกจากคิวชั่วคราว{p.queuedTeam ? " และออกจากทีมรอ" : ""}</span></button>
         <button
           className="opt"
           disabled={busy}

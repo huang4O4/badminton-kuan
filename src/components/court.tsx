@@ -196,7 +196,7 @@ export function QueueCard({ queue, onMenu }: { queue: SessionPlayerView[]; onMen
       <div className="row"><b>ว่างรอ ({free.length})</b><span className="mut">ยังไม่ถูกจัดเข้าทีมรอ · เกมน้อยขึ้นก่อน</span></div>
       {free.length === 0 && <p className="mut" style={{ padding: "8px 0" }}>ไม่มีคนรอคิว</p>}
       {free.map((p, i) => <QueueRow key={p.id} p={p} i={i + 1} onMenu={onMenu} />)}
-      {onMenu && queue.length > 0 && <div className="hint">👆 กดค้างที่ชื่อ (หรือแตะ ⋯) เพื่อ 😴 พัก หรือ ✕ เอาออก</div>}
+      {onMenu && queue.length > 0 && <div className="hint">👆 กดค้างที่ชื่อ (หรือแตะ ⋯) เพื่อ 😴 ไม่พร้อม (พัก) หรือ ✕ เอาออก</div>}
     </div>
   );
 }
