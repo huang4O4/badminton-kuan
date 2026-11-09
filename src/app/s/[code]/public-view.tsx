@@ -75,7 +75,7 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
             <p>{[s.location, `${thaiDate(s.play_date)} ${timeRange(s.start_time, s.end_time)}`].filter(Boolean).join(" · ")}</p>
           </div>
           {!viewer.account ? (
-            <a className="login-chip" href={`/api/auth/line/login?player=${code}`}><span className="line-ico">L</span>เข้า LINE</a>
+            <a className="login-chip" href={`/s/${code}/login`}><span className="line-ico">L</span>เข้า LINE</a>
           ) : me ? (
             <a className="login-chip me" href={`/profile?from=${code}`}><Av name={me.nickname} src={viewer.account.picture} />โปรไฟล์</a>
           ) : (
