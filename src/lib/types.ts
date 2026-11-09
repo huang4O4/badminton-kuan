@@ -6,6 +6,8 @@ export interface SessionPlayerView {
   id: string; // session_players.id
   playerId: string;
   nickname: string;
+  /** LINE profile picture when the player registered with LINE (null = initials) */
+  pictureUrl: string | null;
   level: Level;
   status: SPStatus;
   gamesPlayed: number;
@@ -66,6 +68,7 @@ export interface SessionInfo {
 export interface RankEntry {
   playerId: string;
   nickname: string;
+  pictureUrl: string | null;
   level: SessionPlayerView["level"];
   wins: number;
   losses: number;
@@ -103,4 +106,14 @@ export interface SessionState {
   rank: { ranked: RankEntry[]; unranked: RankEntry[] };
   history: FinishedGame[];
   serverTime: string;
+}
+
+/** Who is looking at the share page. */
+export interface Viewer {
+  /** logged in with LINE as a player (null = not logged in) */
+  account: { name: string | null; picture: string | null } | null;
+  /** this LINE account's entry in the session organizer's roster (null = not registered there yet) */
+  player: { playerId: string; nickname: string; level: Level } | null;
+  /** the session's organizer (logged in as organizer): may end any game */
+  isOrganizer: boolean;
 }

@@ -3,6 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createSessionToken, SESSION_COOKIE, sessionCookieOptions } from "@/lib/auth";
 import { audit, db } from "@/lib/db";
 import { env } from "@/lib/env";
+import { createPlayerToken, PLAYER_COOKIE, playerCookieOptions } from "@/lib/player-auth";
+import { completePlayerLogin, loginFlow } from "@/lib/player-flow";
 
 const fail = (reason: string) => NextResponse.redirect(`${env.siteUrl}/login?error=${reason}`, 302);
 
@@ -15,6 +17,8 @@ export async function GET(req: NextRequest) {
   jar.delete("line_state");
   jar.delete("line_nonce");
   if (!code || !state || !expectedState || state !== expectedState) return fail("state");
+  const flow = loginFlow(state);
+  const back = flow.kind === "player" ? (reason: string) => NextResponse.redirect(`${env.siteUrl}/s/${flow.code}?login=${reason}`, 302) : fail;
 
   // 1) exchange code for tokens
   const tokenRes = await fetch("https://api.line.me/oauth2/v2.1/token", {
@@ -28,9 +32,9 @@ export async function GET(req: NextRequest) {
       client_secret: env.lineChannelSecret,
     }),
   });
-  if (!tokenRes.ok) return fail("token");
+  if (!tokenRes.ok) return back("token");
   const tokens = (await tokenRes.json()) as { id_token?: string };
-  if (!tokens.id_token) return fail("token");
+  if (!tokens.id_token) return back("token");
 
   // 2) verify the ID token with LINE (checks signature, audience, expiry, nonce)
   const verifyRes = await fetch("https://api.line.me/oauth2/v2.1/verify", {
@@ -38,11 +42,23 @@ export async function GET(req: NextRequest) {
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ id_token: tokens.id_token, client_id: env.lineChannelId, ...(nonce ? { nonce } : {}) }),
   });
-  if (!verifyRes.ok) return fail("verify");
+  if (!verifyRes.ok) return back("verify");
   const profile = (await verifyRes.json()) as { sub: string; name?: string; picture?: string };
   const lineId = profile.sub;
   const name = profile.name ?? null;
   const picture = profile.picture ?? null;
+
+  // player login: separate from the organizer allowlist; never creates organizers or access requests
+  if (flow.kind === "player") {
+    try {
+      await completePlayerLogin(db(), { lineId, name, picture });
+    } catch {
+      return back("db");
+    }
+    const res = NextResponse.redirect(`${env.siteUrl}/s/${flow.code}`, 302);
+    res.cookies.set(PLAYER_COOKIE, await createPlayerToken({ lineId, name, picture }), playerCookieOptions);
+    return res;
+  }
 
   const isSuper = lineId === env.superAdminLineId;
   const { data: existing } = await db().from("organizers").select("id,status,display_name").eq("line_user_id", lineId).maybeSingle();

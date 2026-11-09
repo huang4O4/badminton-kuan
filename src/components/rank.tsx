@@ -3,7 +3,7 @@ import { Fragment, useState } from "react";
 import { MIN_GAMES, pct } from "@/lib/ranking";
 import type { FinishedGame, RankEntry, SessionState } from "@/lib/types";
 import { PickTeam } from "./court";
-import { Lv } from "./ui";
+import { Av, Lv } from "./ui";
 
 export type Tab = "queue" | "rank";
 
@@ -31,7 +31,7 @@ function RankItem({ r, onTap }: { r: RankEntry; onTap: () => void }) {
     <button type="button" className={`ritem${top}${r.rank ? "" : " nr"}`} onClick={onTap}>
       <span className="rno">{r.rank ?? "—"}</span>
       <span className="rinfo">
-        <span className="rname">{r.nickname} <Lv level={r.level} /></span>
+        <span className="rname"><Av name={r.nickname} src={r.pictureUrl} />{r.nickname} <Lv level={r.level} /></span>
         {r.rank ? (
           <span className="rstats"><span>ชนะ <b>{r.wins}</b></span><span>แพ้ <b>{r.losses}</b></span><span>แมท <b>{r.matches}</b></span></span>
         ) : (
@@ -50,10 +50,11 @@ function InfoSheet({ r, total, close }: { r: RankEntry; total: number; close: ()
       <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         <div className="grab" />
         <div className="info-head">
-          <div className={`medal${r.rank ? "" : " nr"}`}>{r.rank ?? "—"}</div>
+          <Av name={r.nickname} src={r.pictureUrl} size="lg" style={{ borderRadius: 12 }} />
           <div className="who">
             <div className="nm">{r.nickname}</div>
             <div className="mut"><Lv level={r.level} /> · {r.rank ? `อันดับ ${r.rank} จาก ${total} คน` : `ยังไม่ติดอันดับ (เล่น ${r.matches}/${MIN_GAMES} เกม)`}</div>
+            {r.pictureUrl && <div className="mut" style={{ marginTop: 2 }}>ลงทะเบียนจาก LINE</div>}
           </div>
         </div>
         <div className="info-grid">

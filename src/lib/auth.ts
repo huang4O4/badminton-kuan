@@ -43,6 +43,7 @@ export async function getCurrentUser(): Promise<Organizer | null> {
   let sub: string | undefined;
   try {
     const { payload } = await jwtVerify(token, key(), { algorithms: ["HS256"] });
+    if (payload.typ === "player") return null; // a player token is never an organizer session
     sub = payload.sub;
   } catch {
     return null;

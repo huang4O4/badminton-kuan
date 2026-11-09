@@ -5,6 +5,13 @@ export function Lv({ level }: { level: Level }) {
   return <span className={`lv ${level}`} title={level}>{LEVEL_LABEL[level]}</span>;
 }
 
+/** LINE profile picture, or the first letter on grey when the player has no LINE account. */
+export function Av({ name, src, size = "sm", style }: { name: string; src?: string | null; size?: "sm" | "md" | "lg"; style?: React.CSSProperties }) {
+  // eslint-disable-next-line @next/next/no-img-element -- LINE CDN picture, shown as-is (no upload/storage)
+  if (src) return <img className={`av ${size}`} src={src} alt="" referrerPolicy="no-referrer" style={style} />;
+  return <span className={`av ${size} fb`} aria-hidden style={style}>{Array.from(name.trim())[0] ?? "?"}</span>;
+}
+
 export function BottomNav({ active, liveHref }: { active: "home" | "live" | "players" | "settings"; liveHref?: string }) {
   const items = [
     { k: "home", href: "/home", icon: "🏠", label: "หน้าหลัก" },

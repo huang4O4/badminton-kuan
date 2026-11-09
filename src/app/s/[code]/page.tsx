@@ -1,7 +1,9 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { stateByShareCode } from "@/lib/engine";
+import { getCurrentUser } from "@/lib/auth";
+import { stateByShareCode, viewerFor } from "@/lib/engine";
+import { getPlayerAccount } from "@/lib/player-auth";
 import PublicView from "./public-view";
 
 type P = { params: Promise<{ code: string }> };
@@ -23,7 +25,8 @@ async function ShareContent({ params }: P) {
   const { code } = await params;
   const st = await stateByShareCode(code);
   if (!st) notFound();
+  const viewer = await viewerFor(code, await getPlayerAccount(), await getCurrentUser());
   const { id: _omit, ...session } = st.session;
   void _omit;
-  return <PublicView code={code} initial={{ ...st, session }} />;
+  return <PublicView code={code} initial={{ ...st, session }} viewer={viewer} />;
 }

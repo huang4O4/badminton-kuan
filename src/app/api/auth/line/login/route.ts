@@ -1,8 +1,12 @@
 import { cookies } from "next/headers";
+import type { NextRequest } from "next/server";
 import { env } from "@/lib/env";
+import { playerLoginState, SHARE_CODE_RE } from "@/lib/player-flow";
 
-export async function GET() {
-  const state = crypto.randomUUID();
+/** Organizer login; with ?player=<share code> it is a player login for that share page instead (see callback). */
+export async function GET(req: NextRequest) {
+  const code = req.nextUrl.searchParams.get("player");
+  const state = code && SHARE_CODE_RE.test(code) ? playerLoginState(code, crypto.randomUUID()) : crypto.randomUUID();
   const nonce = crypto.randomUUID();
   const jar = await cookies();
   const opts = { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, path: "/", maxAge: 600 };

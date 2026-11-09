@@ -8,8 +8,9 @@ import { busyInMatch, canReserve, liveCourtOf } from "./reservations";
 import { courtNumbers, labelOf, parseCourtNumbers } from "./courts";
 import { computeRanking, countsForRank } from "./ranking";
 import { reopenError } from "./reopen";
+import { canEndMatch, SHARE_CODE_RE, type LineProfile } from "./player-flow";
 import { moveTeam, pickNext, queuedIds, teamIsReady, type QueueTeam } from "./team-queue";
-import type { CourtView, FinishedGame, QueueTeamView, RankEntry, SessionInfo, SessionPlayerView, SessionState } from "./types";
+import type { CourtView, FinishedGame, QueueTeamView, RankEntry, SessionInfo, SessionPlayerView, SessionState, Viewer } from "./types";
 
 const SESSION_COLS = "id,organizer_id,name,play_date,start_time,end_time,location,courts,court_numbers,total_price,share_code,status,auto_start,rank_reset_at,updated_at";
 
@@ -31,7 +32,7 @@ async function loadPlayers(sessionId: string): Promise<SessionPlayerView[]> {
   const rows = check(
     await db()
       .from("session_players")
-      .select("id,player_id,level,status,games_played,queued_at,players(nickname)")
+      .select("id,player_id,level,status,games_played,queued_at,players(nickname,picture_url)")
       .eq("session_id", sessionId)
       .order("created_at"),
   ) as Row[];
@@ -39,6 +40,7 @@ async function loadPlayers(sessionId: string): Promise<SessionPlayerView[]> {
     id: r.id as string,
     playerId: r.player_id as string,
     nickname: ((r.players as Row | null)?.nickname as string) ?? "?",
+    pictureUrl: ((r.players as Row | null)?.picture_url as string | null) ?? null,
     level: r.level as Level,
     status: r.status as SessionPlayerView["status"],
     gamesPlayed: r.games_played as number,
@@ -159,7 +161,7 @@ export async function buildState(sessionRow: Row): Promise<SessionState> {
   const resetAt = (sessionRow.rank_reset_at as string | null) ?? null;
   const history: FinishedGame[] = finished.map((m) => ({ id: m.id, courtNo: lab(m.court_no), endedAt: m.ended_at, winner: m.winner_team, autoClosed: m.auto_closed === true, beforeReset: !countsForRank(m.ended_at, resetAt), teamA: pick(idsOf(m, "A")), teamB: pick(idsOf(m, "B")) }));
   const r = computeRanking(players, finished.filter((m) => countsForRank(m.ended_at, resetAt)).map((m) => ({ winner: m.winner_team, teamA: idsOf(m, "A"), teamB: idsOf(m, "B") })));
-  const entry = (x: (typeof r.ranked)[number]): RankEntry => ({ playerId: x.player.playerId, nickname: x.player.nickname, level: x.player.level, wins: x.wins, losses: x.losses, matches: x.matches, winRate: x.winRate, rank: x.rank });
+  const entry = (x: (typeof r.ranked)[number]): RankEntry => ({ playerId: x.player.playerId, nickname: x.player.nickname, pictureUrl: x.player.pictureUrl, level: x.player.level, wins: x.wins, losses: x.losses, matches: x.matches, winRate: x.winRate, rank: x.rank });
   const rank = { ranked: r.ranked.map(entry), unranked: r.unranked.map(entry) };
   const headcount = players.length;
   const total = Number(sessionRow.total_price);
@@ -298,18 +300,23 @@ export async function setWinner(sessionId: string, matchId: string, winner: unkn
   if (!ok) throw new HttpError(404, "ไม่พบเกมที่จบแล้วนี้");
 }
 
-/** Public share link: anyone may end a game that is currently being played (choosing the winner), nothing else. */
-export async function endMatchByShareCode(code: string, matchId: string, winner: unknown) {
-  if (!/^[a-z0-9]{6,16}$/.test(code)) throw new HttpError(404, "ไม่พบก๊วน");
+/**
+ * Share page: end a game that is being played, with its winner. Only the session's organizer or one of the
+ * 4 players in that game (logged in with LINE and registered in this roster) may do it.
+ */
+export async function endMatchByShareCode(code: string, matchId: string, winner: unknown, viewer: Pick<Viewer, "isOrganizer" | "player">) {
+  if (!SHARE_CODE_RE.test(code)) throw new HttpError(404, "ไม่พบก๊วน");
   assertId(matchId);
   assertWinner(winner);
   const s = check(await db().from("sessions").select("id,status").eq("share_code", code).maybeSingle()) as Row | null;
   if (!s) throw new HttpError(404, "ไม่พบก๊วน");
   if (s.status !== "live") throw new HttpError(400, "ก๊วนนี้ไม่ได้เปิดอยู่");
   const m = check(
-    await db().from("matches").select("id,status,started").eq("id", matchId).eq("session_id", s.id as string).maybeSingle(),
+    await db().from("matches").select("id,status,started,match_players(player_id)").eq("id", matchId).eq("session_id", s.id as string).maybeSingle(),
   ) as Row | null;
   if (!m) throw new HttpError(404, "ไม่พบเกมนี้");
+  const ids = ((m.match_players as Row[] | null) ?? []).map((x) => x.player_id as string);
+  if (!canEndMatch(ids, { isOrganizer: viewer.isOrganizer, playerId: viewer.player?.playerId ?? null })) throw new HttpError(403, "กดจบได้เฉพาะผู้เล่นในเกมนี้");
   if (m.status !== "playing") return { ended: false }; // already ended by someone else: not an error
   if (m.started !== true) throw new HttpError(400, "เกมนี้ยังไม่เริ่ม");
   return { ended: await endMatch(s.id as string, matchId, winner) };
@@ -549,8 +556,69 @@ export async function stateBySessionId(sessionId: string) {
 }
 
 export async function stateByShareCode(code: string) {
-  if (!/^[a-z0-9]{6,16}$/.test(code)) return null;
+  if (!SHARE_CODE_RE.test(code)) return null;
   const s = check(await db().from("sessions").select(SESSION_COLS).eq("share_code", code).maybeSingle()) as Row | null;
   if (!s) return null;
   return buildState(s);
+}
+
+/** Who is looking at a share page: LINE player account (+ their roster entry for this organizer) and/or the organizer. */
+export async function viewerFor(code: string, account: LineProfile | null, organizer: Organizer | null): Promise<Viewer> {
+  const none: Viewer = { account: account && { name: account.name, picture: account.picture }, player: null, isOrganizer: false };
+  if (!SHARE_CODE_RE.test(code)) return none;
+  const s = check(await db().from("sessions").select("id,organizer_id").eq("share_code", code).maybeSingle()) as Row | null;
+  if (!s) return none;
+  const isOrganizer = !!organizer && (organizer.id === s.organizer_id || organizer.role === "super_admin");
+  if (!account) return { ...none, isOrganizer };
+  const p = check(
+    await db().from("players").select("id,nickname,level").eq("organizer_id", s.organizer_id as string).eq("line_user_id", account.lineId).maybeSingle(),
+  ) as Row | null;
+  return { ...none, isOrganizer, player: p ? { playerId: p.id as string, nickname: p.nickname as string, level: p.level as Level } : null };
+}
+
+/**
+ * ลงทะเบียนเล่นก๊วนนี้: put this LINE account in the session organizer's roster (players) with its nickname and level.
+ * Roster only: the organizer adds them to the queue. Registering again in the same roster is a no-op.
+ */
+export async function registerPlayer(code: string, account: LineProfile, input: { nickname?: unknown; level?: unknown }) {
+  if (!SHARE_CODE_RE.test(code)) throw new HttpError(404, "ไม่พบก๊วน");
+  const nickname = String(input.nickname ?? "").trim().slice(0, 40);
+  if (!nickname) throw new HttpError(400, "กรุณาใส่ชื่อเล่น");
+  if (!isLevel(input.level)) throw new HttpError(400, "กรุณาเลือกระดับ");
+  const s = check(await db().from("sessions").select("organizer_id").eq("share_code", code).maybeSingle()) as Row | null;
+  if (!s) throw new HttpError(404, "ไม่พบก๊วน");
+  const org = s.organizer_id as string;
+  const mine = check(await db().from("players").select("id").eq("organizer_id", org).eq("line_user_id", account.lineId).maybeSingle()) as Row | null;
+  if (mine) return;
+  const taken = check(await db().from("players").select("id").eq("organizer_id", org).eq("nickname", nickname).maybeSingle()) as Row | null;
+  if (taken) throw new HttpError(400, "ชื่อเล่นนี้มีในก๊วนแล้ว ลองชื่ออื่น");
+  check(await db().from("players").insert({ organizer_id: org, nickname, level: input.level, line_user_id: account.lineId, line_name: account.name, picture_url: account.picture }));
+}
+
+export interface ProfileGang {
+  sessionId: string;
+  name: string;
+  playDate: string;
+  status: SessionInfo["status"];
+  shareCode: string;
+  rank: RankEntry | null;
+  recent: FinishedGame[];
+  me: string;
+}
+
+/** Profile: one card per session this LINE account played in (any organizer), newest first. Stats respect rank_reset_at. */
+export async function profileGangs(lineId: string): Promise<ProfileGang[]> {
+  const mine = check(await db().from("players").select("id").eq("line_user_id", lineId)) as Row[];
+  if (!mine.length) return [];
+  const ids = mine.map((p) => p.id as string);
+  const sps = check(await db().from("session_players").select("session_id,player_id").in("player_id", ids)) as Row[];
+  const out: ProfileGang[] = [];
+  for (const sp of sps) {
+    const st = await stateBySessionId(sp.session_id as string);
+    const me = sp.player_id as string;
+    const rank = [...st.rank.ranked, ...st.rank.unranked].find((r) => r.playerId === me) ?? null;
+    const recent = st.history.filter((g) => g.winner && [...g.teamA, ...g.teamB].some((p) => p.playerId === me)).slice(0, 5);
+    out.push({ sessionId: st.session.id, name: st.session.name, playDate: st.session.play_date, status: st.session.status, shareCode: st.session.share_code, rank, recent, me });
+  }
+  return out.sort((a, b) => b.playDate.localeCompare(a.playDate));
 }

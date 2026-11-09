@@ -4,7 +4,7 @@ import { LEVEL_POINTS } from "@/lib/levels";
 import { nextUpText } from "@/lib/next-up";
 import { skipLabel } from "@/lib/reservations";
 import type { CourtView, QueueTeamView, SessionPlayerView } from "@/lib/types";
-import { Lv } from "./ui";
+import { Av, Lv } from "./ui";
 
 export const teamPoints = (players: SessionPlayerView[]) => players.reduce((a, p) => a + LEVEL_POINTS[p.level], 0);
 
@@ -51,11 +51,11 @@ function Team({ label, side, players, slots = 2, onTap, selected, busy }: { labe
       {players.map((p) =>
         onTap ? (
           <button key={p.playerId} className={`pl${selected === p.playerId ? " sel" : ""}`} onClick={() => onTap(p)}>
-            <span className="nm">{p.nickname}</span>
+            <span className="nm"><Av name={p.nickname} src={p.pictureUrl} />{p.nickname}</span>
             <span className="rt"><BusyTag playerId={p.playerId} busy={busy} /><Lv level={p.level} /><span className="edit">✎</span></span>
           </button>
         ) : (
-          <div key={p.playerId} className="pl"><span className="nm">{p.nickname}</span><span className="rt"><BusyTag playerId={p.playerId} busy={busy} /><Lv level={p.level} /></span></div>
+          <div key={p.playerId} className="pl"><span className="nm"><Av name={p.nickname} src={p.pictureUrl} />{p.nickname}</span><span className="rt"><BusyTag playerId={p.playerId} busy={busy} /><Lv level={p.level} /></span></div>
         ),
       )}
       {Array.from({ length: empty }, (_, i) => (
@@ -177,6 +177,7 @@ function QueueRow({ p, i, onMenu }: { p: SessionPlayerView; i: number; onMenu?: 
   return (
     <div className="q" {...(onMenu ? lp : {})} style={onMenu ? { userSelect: "none", WebkitUserSelect: "none" } : undefined}>
       <i>{i}</i>
+      <Av name={p.nickname} src={p.pictureUrl} />
       <Lv level={p.level} />
       <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{p.nickname}</span>
       <span className="mut">เล่น {p.gamesPlayed} เกม</span>
