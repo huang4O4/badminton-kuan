@@ -48,4 +48,10 @@ export function computeRanking<P extends { playerId: string; nickname: string }>
   return { ranked, unranked };
 }
 
+/** รีเซ็ตแรงค์: a game counts for the ranking only if it ended after the session's rank reset (if any). */
+export function countsForRank(endedAt: string | null, resetAt: string | null): boolean {
+  if (!resetAt) return true;
+  return endedAt !== null && new Date(endedAt).getTime() > new Date(resetAt).getTime();
+}
+
 export const pct = (r: { winRate: number; matches: number }) => (r.matches ? `${Math.round(r.winRate * 100)}%` : "–");

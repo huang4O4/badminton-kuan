@@ -45,6 +45,9 @@ export async function POST(req: Request, { params }: Ctx) {
       case "set_winner":
         await engine.setWinner(id, String(b.matchId), b.winner);
         break;
+      case "rank_reset":
+        await engine.resetRank(id);
+        break;
       case "deal":
         await engine.dealCourt(id, Number(b.court));
         break;

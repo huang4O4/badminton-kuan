@@ -11,7 +11,7 @@ import { BottomNav, Lv, thaiDate, timeRange } from "@/components/ui";
 import { api, bangkokToday } from "@/lib/client";
 import { reopenError } from "@/lib/reopen";
 import { busyHint, reservableGroups } from "@/lib/reservations";
-import { LEVEL_POINTS, LEVELS, type Level } from "@/lib/levels";
+import { LEVEL_LABEL, LEVEL_POINTS, LEVELS, type Level } from "@/lib/levels";
 import type { QueueTeamView, SessionPlayerView, SessionState } from "@/lib/types";
 
 type Saved = { id: string; nickname: string; level: Level };
@@ -74,7 +74,7 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
     } catch {}
   }
 
-  const cycleLevel = (p: SessionPlayerView) => act({ type: "level", spId: p.id, level: LEVELS[(LEVELS.indexOf(p.level) + 1) % LEVELS.length] });
+  const [lvEdit, setLvEdit] = useState<SessionPlayerView | null>(null);
   const active = st.players.filter((p) => p.status !== "left");
 
   return (
@@ -98,7 +98,7 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
       <div className="wrap" style={{ paddingTop: 10 }}>
         {s.status !== "scheduled" && <Tabs tab={tab} onTab={setTab} />}
         {s.status !== "scheduled" && tab === "rank" && (
-          <RankTab st={st} busy={busy} onFixWinner={(matchId, winner) => act({ type: "set_winner", matchId, winner })} />
+          <RankTab st={st} busy={busy} onFixWinner={(matchId, winner) => act({ type: "set_winner", matchId, winner })} onResetRank={() => act({ type: "rank_reset" })} />
         )}
         {(s.status === "scheduled" || tab === "queue") && (<>
         <div className="card row" onClick={() => setSheet("settings")} style={{ cursor: "pointer" }}>
@@ -109,7 +109,7 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
           <span className="pill">แก้ไข ✎</span>
         </div>
 
-        {s.status === "scheduled" && <Setup st={st} act={act} busy={busy} openSaved={() => setSheet("saved")} cycleLevel={cycleLevel} />}
+        {s.status === "scheduled" && <Setup st={st} act={act} busy={busy} openSaved={() => setSheet("saved")} onLevel={setLvEdit} />}
 
         {s.status !== "scheduled" && (
           <>
@@ -202,8 +202,21 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
       {sheet === "reopen" && <ReopenSheet st={st} act={act} close={() => setSheet(null)} />}
       {sheet === "players" && (
         <Sheet close={() => setSheet(null)} title="จัดการผู้เล่น">
-          <Setup st={st} act={act} busy={busy} openSaved={() => setSheet("saved")} cycleLevel={cycleLevel} embedded />
+          <Setup st={st} act={act} busy={busy} openSaved={() => setSheet("saved")} onLevel={setLvEdit} embedded />
         </Sheet>
+      )}
+      {lvEdit && (
+        <LevelSheet
+          p={lvEdit}
+          busy={busy}
+          close={() => setLvEdit(null)}
+          onSave={async (level) => {
+            if (await act({ type: "level", spId: lvEdit.id, level })) {
+              setLvEdit(null);
+              flash(`✓ ${lvEdit.nickname} → ${LEVEL_LABEL[level]}`);
+            }
+          }}
+        />
       )}
       {sheet && typeof sheet === "object" && "edit" in sheet && (
         <EditSheet st={st} matchId={sheet.edit.matchId} out={sheet.edit.out} close={() => setSheet(null)} act={act} />
@@ -248,7 +261,36 @@ function Sheet({ title, close, children }: { title: string; close: () => void; c
   );
 }
 
-function Setup({ st, act, busy, openSaved, cycleLevel, embedded }: { st: SessionState; act: Act; busy: boolean; openSaved: () => void; cycleLevel: (p: SessionPlayerView) => void; embedded?: boolean }) {
+/** เปลี่ยนระดับ: pick one of the 4 levels, then save. */
+function LevelSheet({ p, busy, onSave, close }: { p: SessionPlayerView; busy: boolean; onSave: (l: Level) => void; close: () => void }) {
+  const [lv, setLv] = useState<Level>(p.level);
+  return (
+    <div className="sheet-bg" onClick={close}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="grab" />
+        <h2 className="sheet-h">เปลี่ยนระดับ</h2>
+        <p className="sheet-sub">ใช้ตอนจัดคู่ · ไม่กระทบสถิติแรงค์</p>
+        <div className="edit-who">
+          <Lv level={p.level} />
+          <div><div className="nm">{p.nickname}</div><div className="mut">ระดับปัจจุบัน · {LEVEL_LABEL[p.level]} ({LEVEL_POINTS[p.level]})</div></div>
+        </div>
+        <label className="f" style={{ marginTop: 0 }}>เลือกระดับใหม่</label>
+        <div className="row" style={{ gap: 6, margin: "10px 0" }}>
+          {LEVELS.map((l) => (
+            <button type="button" key={l} className={`chip ${lv === l ? `on-${l}` : `c-${l}`}`} onClick={() => setLv(l)}>
+              <span>{LEVEL_LABEL[l]}<br /><small>ระดับ {LEVEL_POINTS[l]}</small></span>
+            </button>
+          ))}
+        </div>
+        <p className="mut" style={{ margin: "8px 0 14px" }}>มือใหม่ → เก่งสุด · ตอนนี้เลือก <b style={{ color: "var(--ink)" }}>{LEVEL_LABEL[lv]}</b></p>
+        <button className="btn" style={{ marginBottom: 8 }} disabled={busy || lv === p.level} onClick={() => onSave(lv)}>✓ บันทึก · {LEVEL_LABEL[lv]}</button>
+        <button className="btn ghost" onClick={close}>ยกเลิก</button>
+      </div>
+    </div>
+  );
+}
+
+function Setup({ st, act, busy, openSaved, onLevel, embedded }: { st: SessionState; act: Act; busy: boolean; openSaved: () => void; onLevel: (p: SessionPlayerView) => void; embedded?: boolean }) {
   const [name, setName] = useState("");
   const [level, setLevel] = useState<Level | null>(null);
   const s = st.session;
@@ -276,7 +318,7 @@ function Setup({ st, act, busy, openSaved, cycleLevel, embedded }: { st: Session
         <p className="mut" style={{ marginTop: 4 }}>แตะป้ายระดับเพื่อเปลี่ยนระดับ</p>
         {st.players.map((p) => (
           <div className="q" key={p.id} style={p.status === "left" ? { opacity: 0.5 } : undefined}>
-            <button style={{ background: "none", border: 0 }} disabled={busy} onClick={() => cycleLevel(p)}><Lv level={p.level} /></button>
+            <button style={{ background: "none", border: 0 }} disabled={busy} onClick={() => onLevel(p)} aria-label={`เปลี่ยนระดับ ${p.nickname}`}><Lv level={p.level} /></button>
             <span style={{ flex: 1 }}>{p.nickname}</span>
             {s.status !== "scheduled" && <span className="mut">{statusLabel[p.status]}</span>}
             {p.status === "left" ? (

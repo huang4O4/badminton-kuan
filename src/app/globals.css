@@ -271,3 +271,17 @@ label.f { display: block; font-size: 13px; font-weight: 700; margin: 10px 0 6px;
 /* Reopen sheet */
 .inp.bad { border-color: #ef4444; background: #fef2f2; }
 .hint-bad { margin-top: 8px; font-size: 12px; color: #b91c1c; font-weight: 600; font-family: var(--font-kanit), "Kanit", sans-serif; }
+
+/* v4: รีเซ็ตแรงค์ + เปลี่ยนระดับ */
+.btn.warn { background: #fff; color: #b8322a; border-color: #f5c2c0; box-shadow: var(--shadow-sm); }
+.btn.warn:active { background: #fef2f2; }
+.reset-note { font-size: 12px; color: var(--muted); background: #f4f4f4; border-radius: 6px; padding: 8px 12px; margin: 10px 0 0; line-height: 1.45; }
+.reset-note b { color: var(--ink); font-family: var(--font-kanit), "Kanit", sans-serif; }
+.divider-reset { display: flex; align-items: center; gap: 8px; margin: 14px 0 8px; font-size: 11px; color: var(--muted); font-family: var(--font-kanit), "Kanit", sans-serif; font-weight: 700; }
+.divider-reset::before, .divider-reset::after { content: ""; flex: 1; height: 1px; background: #d1d5db; }
+.hitem.dimmed { opacity: 0.55; }
+.hitem.dimmed .match .win { color: var(--muted); font-weight: 600; }
+.warn-box { background: #fef2f2; border: 1.5px solid #f5c2c0; border-radius: 6px; padding: 12px; margin-bottom: 14px; font-size: 13px; color: #8f2620; line-height: 1.5; }
+.warn-box b { font-family: var(--font-kanit), "Kanit", sans-serif; }
+.edit-who { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 10px 12px; background: #faf8f3; border: 1.5px solid var(--line); border-radius: 6px; }
+.edit-who .nm { font-size: 18px; font-weight: 800; font-family: var(--font-kanit), "Kanit", sans-serif; }

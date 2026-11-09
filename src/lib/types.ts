@@ -58,6 +58,8 @@ export interface SessionInfo {
   share_code: string;
   status: "scheduled" | "live" | "ended";
   auto_start: boolean;
+  /** รีเซ็ตแรงค์ time; games that ended before it don't count for the ranking (null = never reset) */
+  rank_reset_at: string | null;
   updated_at: string;
 }
 
@@ -81,6 +83,8 @@ export interface FinishedGame {
   winner: "A" | "B" | null;
   /** ended by the system (session closed after its end time): no winner, not counted */
   autoClosed: boolean;
+  /** ended before the session's rank reset: kept in history but not counted */
+  beforeReset: boolean;
   teamA: SessionPlayerView[];
   teamB: SessionPlayerView[];
 }

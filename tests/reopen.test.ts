@@ -15,3 +15,14 @@ describe("เปิดก๊วนอีกครั้ง", () => {
     expect(reopenError("2026-11-06", "", now)).toBe("กรุณาใส่วันที่และเวลาเลิก");
   });
 });
+
+// Regression: "เวลารอเริ่ม โปรแกรมสุ่มทีมใหม่ตลอด". Reopening kept the old (past) date, so the auto-close cron
+// closed the session again within 10 minutes (cancelling the รอเริ่ม courts) and the next reopen dealt new teams.
+// Reopen must only be possible with a เลิก time that is still ahead.
+describe("reopen cannot leave a session the auto-close job will close again", () => {
+  it("rejects keeping yesterday's date with today's clock time", () => {
+    const now = new Date("2026-11-06T09:04:00Z").getTime(); // 16:04 Bangkok, when the churn was seen
+    expect(reopenError("2026-11-05", "21:00", now)).toBe("เวลาเลิกผ่านไปแล้ว");
+    expect(reopenError("2026-11-06", "21:00", now)).toBeNull();
+  });
+});

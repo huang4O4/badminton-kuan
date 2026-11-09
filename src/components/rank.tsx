@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { MIN_GAMES, pct } from "@/lib/ranking";
 import type { FinishedGame, RankEntry, SessionState } from "@/lib/types";
 import { PickTeam } from "./court";
@@ -18,6 +18,11 @@ export function Tabs({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
 }
 
 const hhmm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Bangkok" }) : "");
+const resetWhen = (iso: string) => {
+  const d = new Date(iso);
+  const day = d.toLocaleDateString("th-TH", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Bangkok" });
+  return `${day} ${hhmm(iso)}`;
+};
 const names = (ps: { nickname: string }[]) => ps.map((p) => p.nickname).join(" · ");
 
 function RankItem({ r, onTap }: { r: RankEntry; onTap: () => void }) {
@@ -86,11 +91,36 @@ function FixSheet({ g, busy, onSave, close }: { g: FinishedGame; busy?: boolean;
   );
 }
 
+/** รีเซ็ตแรงค์ก๊วนนี้ confirm (organizer, destructive). */
+function ResetSheet({ name, busy, onConfirm, close }: { name: string; busy?: boolean; onConfirm: () => void; close: () => void }) {
+  return (
+    <div className="sheet-bg" onClick={close}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="grab" />
+        <h2 className="sheet-h">รีเซ็ตแรงค์ก๊วนนี้?</h2>
+        <p className="sheet-sub">{name} · สถิติแพ้ชนะจะเริ่มนับใหม่จาก 0</p>
+        <div className="warn-box">
+          <b>จะเกิดอะไรขึ้น</b><br />
+          · อันดับ / ชนะ / แพ้ ของทุกคนในก๊วนนี้ → <b>0</b><br />
+          · เกมที่เล่นไปแล้ว <b>ยังอยู่ในประวัติ</b> แต่ไม่นับแรงค์<br />
+          · เกมใหม่หลังจากนี้ จะนับแรงค์ตามปกติ<br />
+          · ก๊วนอื่นไม่กระทบ
+        </div>
+        <button className="btn red" style={{ marginBottom: 8 }} disabled={busy} onClick={onConfirm}>↺ ยืนยันรีเซ็ตแรงค์</button>
+        <button className="btn ghost" onClick={close}>ยกเลิก</button>
+      </div>
+    </div>
+  );
+}
+
 /** แรงค์ tab: search, ranked list, ยังไม่ติดอันดับ; organizer also gets the game history with แก้ผู้ชนะ. */
-export function RankTab({ st, busy, onFixWinner }: { st: Pick<SessionState, "rank" | "history">; busy?: boolean; onFixWinner?: (matchId: string, winner: "A" | "B") => Promise<boolean> }) {
+export function RankTab({ st, busy, onFixWinner, onResetRank }: { st: Pick<SessionState, "rank" | "history"> & { session: Pick<SessionState["session"], "name" | "rank_reset_at"> }; busy?: boolean; onFixWinner?: (matchId: string, winner: "A" | "B") => Promise<boolean>; onResetRank?: () => Promise<boolean> }) {
   const [q, setQ] = useState("");
   const [info, setInfo] = useState<RankEntry | null>(null);
   const [fix, setFix] = useState<FinishedGame | null>(null);
+  const [resetting, setResetting] = useState(false);
+  const resetAt = st.session.rank_reset_at;
+  const firstOld = st.history.findIndex((g) => g.beforeReset);
   const term = q.trim().toLowerCase();
   const hit = (r: RankEntry) => !term || r.nickname.toLowerCase().includes(term);
   const ranked = st.rank.ranked.filter(hit);
@@ -102,7 +132,9 @@ export function RankTab({ st, busy, onFixWinner }: { st: Pick<SessionState, "ran
         <input type="search" placeholder="ค้นหาชื่อ" value={q} onChange={(e) => setQ(e.target.value)} aria-label="ค้นหาชื่อ" />
       </div>
       <div className="rank-meta"><span>เรียงตาม ชนะ → อัตราชนะ · ขั้นต่ำ {MIN_GAMES} เกม</span><b>{st.rank.ranked.length} คนติดอันดับ</b></div>
-      {ranked.length === 0 && unranked.length === 0 && <div className="empty">{term ? "ไม่พบชื่อนี้" : "ยังไม่มีผลแพ้ชนะ"}</div>}
+      {ranked.length === 0 && unranked.length === 0 && (
+        <div className="empty">{term ? "ไม่พบชื่อนี้" : "ยังไม่มีผลแพ้ชนะ"}{!term && resetAt && <><br />รีเซ็ตแล้ว · เกมใหม่จะเริ่มนับแรงค์</>}</div>
+      )}
       <div className="rlist">{ranked.map((r) => <RankItem key={r.playerId} r={r} onTap={() => setInfo(r)} />)}</div>
       {unranked.length > 0 && (
         <div className="unranked">
@@ -110,16 +142,25 @@ export function RankTab({ st, busy, onFixWinner }: { st: Pick<SessionState, "ran
           <div className="rlist">{unranked.map((r) => <RankItem key={r.playerId} r={r} onTap={() => setInfo(r)} />)}</div>
         </div>
       )}
+      {onResetRank && (
+        <>
+          {resetAt && <p className="reset-note">↺ รีเซ็ตแรงค์เมื่อ <b>{resetWhen(resetAt)}</b> · เกมก่อนหน้าไม่นับอันดับ</p>}
+          <button className="btn warn" style={{ marginTop: 12 }} disabled={busy} onClick={() => setResetting(true)}>↺ รีเซ็ตแรงค์ก๊วนนี้</button>
+          {!resetAt && <p className="mut" style={{ textAlign: "center", marginTop: 6 }}>ล้างสถิติแพ้ชนะของก๊วนนี้ แล้วเริ่มนับใหม่ · ประวัติเกมยังอยู่</p>}
+        </>
+      )}
       {onFixWinner && (
         <div className="card" style={{ marginTop: 16 }}>
           <b>ประวัติเกม</b>
-          <p className="mut" style={{ marginBottom: 8 }}>ถ้าบันทึกผิด ผู้จัดกดแก้ผลได้</p>
+          <p className="mut" style={{ marginBottom: 8 }}>{firstOld >= 0 ? "ประวัติยังอยู่ · แก้ผู้ชนะได้ แต่ไม่นับแรงค์จนกว่าจะมีเกมใหม่หลังรีเซ็ต" : "ถ้าบันทึกผิด ผู้จัดกดแก้ผลได้"}</p>
           {st.history.length === 0 && <p className="mut">ยังไม่มีเกมที่จบ</p>}
           <div className="hist">
-            {st.history.map((g) => {
+            {st.history.map((g, i) => {
               const [win, lose] = g.winner === "B" ? [g.teamB, g.teamA] : [g.teamA, g.teamB];
               return (
-                <div className="hitem" key={g.id}>
+                <Fragment key={g.id}>
+                {i === firstOld && <div className="divider-reset">ก่อนรีเซ็ต · ไม่นับแรงค์</div>}
+                <div className={`hitem${g.beforeReset ? " dimmed" : ""}`}>
                   <div className="htop"><b style={{ fontSize: 13 }}>คอร์ท {g.courtNo}</b><span className="when">{hhmm(g.endedAt)}</span></div>
                   {g.winner ? (
                     <div className="match"><span className="win">ชนะ {names(win)}</span> <span className="lose">แพ้ {names(lose)}</span></div>
@@ -128,11 +169,13 @@ export function RankTab({ st, busy, onFixWinner }: { st: Pick<SessionState, "ran
                   )}
                   <div className="fix"><button className="btn sm ghost" disabled={busy} onClick={() => setFix(g)}>✎ แก้ผู้ชนะ</button></div>
                 </div>
+                </Fragment>
               );
             })}
           </div>
         </div>
       )}
+      {resetting && onResetRank && <ResetSheet name={st.session.name} busy={busy} close={() => setResetting(false)} onConfirm={async () => (await onResetRank()) && setResetting(false)} />}
       {info && <InfoSheet r={info} total={st.rank.ranked.length} close={() => setInfo(null)} />}
       {fix && onFixWinner && <FixSheet g={fix} busy={busy} close={() => setFix(null)} onSave={async (w) => (await onFixWinner(fix.id, w)) && setFix(null)} />}
     </>

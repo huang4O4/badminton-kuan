@@ -6,12 +6,12 @@ import { bestSplit, buildHistory, nextAutoFour, perPersonCost, sortQueue, type P
 import { requeueAtStart } from "./queue-reset";
 import { busyInMatch, canReserve, liveCourtOf } from "./reservations";
 import { courtNumbers, labelOf, parseCourtNumbers } from "./courts";
-import { computeRanking } from "./ranking";
+import { computeRanking, countsForRank } from "./ranking";
 import { reopenError } from "./reopen";
 import { moveTeam, pickNext, queuedIds, teamIsReady, type QueueTeam } from "./team-queue";
 import type { CourtView, FinishedGame, QueueTeamView, RankEntry, SessionInfo, SessionPlayerView, SessionState } from "./types";
 
-const SESSION_COLS = "id,organizer_id,name,play_date,start_time,end_time,location,courts,court_numbers,total_price,share_code,status,auto_start,updated_at";
+const SESSION_COLS = "id,organizer_id,name,play_date,start_time,end_time,location,courts,court_numbers,total_price,share_code,status,auto_start,rank_reset_at,updated_at";
 
 type Row = Record<string, unknown>;
 
@@ -156,8 +156,9 @@ export async function buildState(sessionRow: Row): Promise<SessionState> {
     };
   });
   const idsOf = (m: (typeof finished)[number], t: "A" | "B") => m.match_players.filter((x) => x.team === t).map((x) => x.player_id);
-  const history: FinishedGame[] = finished.map((m) => ({ id: m.id, courtNo: lab(m.court_no), endedAt: m.ended_at, winner: m.winner_team, autoClosed: m.auto_closed === true, teamA: pick(idsOf(m, "A")), teamB: pick(idsOf(m, "B")) }));
-  const r = computeRanking(players, finished.map((m) => ({ winner: m.winner_team, teamA: idsOf(m, "A"), teamB: idsOf(m, "B") })));
+  const resetAt = (sessionRow.rank_reset_at as string | null) ?? null;
+  const history: FinishedGame[] = finished.map((m) => ({ id: m.id, courtNo: lab(m.court_no), endedAt: m.ended_at, winner: m.winner_team, autoClosed: m.auto_closed === true, beforeReset: !countsForRank(m.ended_at, resetAt), teamA: pick(idsOf(m, "A")), teamB: pick(idsOf(m, "B")) }));
+  const r = computeRanking(players, finished.filter((m) => countsForRank(m.ended_at, resetAt)).map((m) => ({ winner: m.winner_team, teamA: idsOf(m, "A"), teamB: idsOf(m, "B") })));
   const entry = (x: (typeof r.ranked)[number]): RankEntry => ({ playerId: x.player.playerId, nickname: x.player.nickname, level: x.player.level, wins: x.wins, losses: x.losses, matches: x.matches, winRate: x.winRate, rank: x.rank });
   const rank = { ranked: r.ranked.map(entry), unranked: r.unranked.map(entry) };
   const headcount = players.length;
@@ -175,6 +176,7 @@ export async function buildState(sessionRow: Row): Promise<SessionState> {
     share_code: sessionRow.share_code as string,
     status: sessionRow.status as SessionInfo["status"],
     auto_start: sessionRow.auto_start === true,
+    rank_reset_at: resetAt,
     updated_at: sessionRow.updated_at as string,
   };
   return {
@@ -493,6 +495,11 @@ export async function reopenSession(sessionId: string, input: { play_date?: unkn
   if (err) throw new HttpError(400, err);
   check(await db().from("sessions").update({ play_date, start_time, end_time }).eq("id", sessionId).eq("status", "ended"));
   await startSession(sessionId);
+}
+
+/** รีเซ็ตแรงค์ก๊วนนี้ (organizer only, checked by the route): from now on only games ending later count. */
+export async function resetRank(sessionId: string) {
+  check(await db().from("sessions").update({ rank_reset_at: new Date().toISOString() }).eq("id", sessionId));
 }
 
 export async function endSession(sessionId: string) {
