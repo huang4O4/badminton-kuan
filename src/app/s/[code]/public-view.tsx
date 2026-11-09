@@ -196,8 +196,9 @@ function MeBar({ st, name, picture, playerId, code, busy, onReady }: { st: Publi
   const sp = st.players.find((p) => p.playerId === playerId);
   const court = st.courts.find((c) => c.match && [...c.match.teamA, ...c.match.teamB].some((p) => p.playerId === playerId));
   const inSession = !!sp && sp.status !== "left";
-  const playing = sp?.status === "playing";
-  const ready = sp?.status === "waiting";
+  // locked only once a game they're in has started; on a รอเริ่ม court they can still go ไม่พร้อม
+  const playing = st.courts.some((c) => c.match?.started && [...c.match.teamA, ...c.match.teamB].some((p) => p.playerId === playerId));
+  const ready = sp?.status === "waiting" || (sp?.status === "playing" && !playing);
   const queueNo = st.queue.findIndex((p) => p.playerId === playerId) + 1;
   const where = !inSession
     ? "ยังไม่อยู่ในก๊วนนี้ · ผู้จัดเป็นคนเพิ่มเข้าคิว"
@@ -216,10 +217,10 @@ function MeBar({ st, name, picture, playerId, code, busy, onReady }: { st: Publi
         <>
           <div className="seg" role="group" aria-label="สถานะของฉัน">
             <button type="button" className={!ready && !playing ? "on-no" : ""} disabled={busy || playing} aria-pressed={!ready && !playing} onClick={() => !(!ready && !playing) && onReady(false)}>😴 ไม่พร้อม</button>
-            <button type="button" className={ready || playing ? "on-ok" : ""} disabled={busy || playing} aria-pressed={ready || playing} onClick={() => !ready && onReady(true)}>✓ พร้อมเล่น</button>
+            <button type="button" className={ready || playing ? "on-ok" : ""} disabled={busy || playing} aria-pressed={ready || playing} onClick={() => !ready && !playing && onReady(true)}>✓ พร้อมเล่น</button>
           </div>
           <p className="mut" style={{ marginTop: 8, textAlign: "center" }}>
-            {playing ? "ระหว่างเล่นเปลี่ยนไม่ได้ · จบเกมแล้วค่อยกดพัก" : ready ? <>อยากพัก กด <b style={{ color: "var(--ink)" }}>ไม่พร้อม</b> · ระบบข้ามคุณไปก่อน</> : <>มาถึงสนามแล้ว กด <b style={{ color: "var(--ink)" }}>พร้อมเล่น</b></>}
+            {playing ? "ระหว่างเล่นเปลี่ยนไม่ได้ · จบเกมแล้วค่อยกดพัก" : court ? <>ยังไม่พร้อม กด <b style={{ color: "var(--ink)" }}>ไม่พร้อม</b> · ระบบหาคนแทนให้</> : ready ? <>อยากพัก กด <b style={{ color: "var(--ink)" }}>ไม่พร้อม</b> · ระบบข้ามคุณไปก่อน</> : <>มาถึงสนามแล้ว กด <b style={{ color: "var(--ink)" }}>พร้อมเล่น</b></>}
           </p>
         </>
       )}

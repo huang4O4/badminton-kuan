@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildHistory, type QueuePlayer } from "../src/lib/pairing";
-import { NEW_PLAYER_STATUS, notReadyLabel, ownStatusChange } from "../src/lib/ready";
+import { NEW_PLAYER_STATUS, notReadyLabel, ownStatusChange, restPlan, type LiveGame } from "../src/lib/ready";
 import { pickNext, type QueueTeam } from "../src/lib/team-queue";
 import type { Level } from "../src/lib/levels";
 
@@ -18,26 +18,31 @@ describe("พร้อม / ไม่พร้อม", () => {
   });
 
   it("a player can set their own status", () => {
-    expect(ownStatusChange("me", { playerId: "me", status: "resting" }, true)).toEqual({ ok: true, change: true });
-    expect(ownStatusChange("me", { playerId: "me", status: "waiting" }, false)).toEqual({ ok: true, change: true });
+    expect(ownStatusChange("me", { playerId: "me", status: "resting" }, true, false)).toEqual({ ok: true, change: true });
+    expect(ownStatusChange("me", { playerId: "me", status: "waiting" }, false, false)).toEqual({ ok: true, change: true });
   });
 
   it("tapping the state you are already in changes nothing (keeps your queue place)", () => {
-    expect(ownStatusChange("me", { playerId: "me", status: "waiting" }, true)).toEqual({ ok: true, change: false });
+    expect(ownStatusChange("me", { playerId: "me", status: "waiting" }, true, false)).toEqual({ ok: true, change: false });
   });
 
   it("cannot set someone else's status", () => {
-    expect(ownStatusChange("me", { playerId: "other", status: "resting" }, true)).toMatchObject({ ok: false, status: 403 });
+    expect(ownStatusChange("me", { playerId: "other", status: "resting" }, true, false)).toMatchObject({ ok: false, status: 403 });
   });
 
   it("not logged in / not registered, or not in this session", () => {
-    expect(ownStatusChange(null, { playerId: "me", status: "resting" }, true)).toMatchObject({ ok: false, status: 401 });
-    expect(ownStatusChange("me", undefined, true)).toMatchObject({ ok: false, status: 400 });
-    expect(ownStatusChange("me", { playerId: "me", status: "left" }, true)).toMatchObject({ ok: false, status: 400 });
+    expect(ownStatusChange(null, { playerId: "me", status: "resting" }, true, false)).toMatchObject({ ok: false, status: 401 });
+    expect(ownStatusChange("me", undefined, true, false)).toMatchObject({ ok: false, status: 400 });
+    expect(ownStatusChange("me", { playerId: "me", status: "left" }, true, false)).toMatchObject({ ok: false, status: 400 });
   });
 
-  it("locked while playing", () => {
-    expect(ownStatusChange("me", { playerId: "me", status: "playing" }, false)).toMatchObject({ ok: false, status: 400 });
+  it("locked once the game has started", () => {
+    expect(ownStatusChange("me", { playerId: "me", status: "playing" }, false, true)).toMatchObject({ ok: false, status: 400 });
+  });
+
+  it("on a รอเริ่ม court the player can still go ไม่พร้อม", () => {
+    expect(ownStatusChange("me", { playerId: "me", status: "playing" }, false, false)).toEqual({ ok: true, change: true });
+    expect(ownStatusChange("me", { playerId: "me", status: "playing" }, true, false)).toEqual({ ok: true, change: false });
   });
 });
 
@@ -64,5 +69,35 @@ describe("ไม่พร้อม players are never put on court", () => {
     const n = pickNext(players, [afterDrop], none, rng)!;
     expect(n.teamId).toBe("t1");
     expect(ids(n.split)).toEqual(["b", "c", "d", "x"]); // refilled with the ready x, not the resting a or y
+  });
+});
+
+describe("ไม่พร้อม while on a court that is รอเริ่ม", () => {
+  const pending: LiveGame = { id: "m1", courtNo: 2, started: false, playerIds: ["me", "b", "c", "d"] };
+  const started: LiveGame = { id: "m2", courtNo: 1, started: true, playerIds: ["s1", "s2", "s3", "s4"] };
+  const base = [q("me", "N", "playing"), q("b", "N", "playing"), q("c", "S", "playing"), q("d", "BG", "playing"), q("s1", "N", "playing"), q("s2", "N", "playing"), q("s3", "N", "playing"), q("s4", "N", "playing")];
+
+  it("is swapped out for the next free ready player (fewest games, then longest wait)", () => {
+    const players = [...base, { ...q("x", "N", "waiting", 5), gamesPlayed: 2 }, q("y", "P", "waiting", 9), q("z", "S", "waiting", 1), q("r", "N", "resting", 0)];
+    // z and y have 0 games; z waited longer. z is lined up in a waiting team, so y goes in.
+    expect(restPlan("me", [pending, started], players, new Set(["z"]))).toEqual({ kind: "swap", matchId: "m1", inPlayerId: "y" });
+  });
+
+  it("nobody free and ready: the pending game is cancelled (court filled again from the queue)", () => {
+    const players = [...base, q("r", "N", "resting"), q("t", "S", "waiting")];
+    expect(restPlan("me", [pending, started], players, new Set(["t"]))).toEqual({ kind: "cancel", matchId: "m1", courtNo: 2 });
+  });
+
+  it("still refused once their game has started", () => {
+    expect(restPlan("s1", [pending, started], [...base, q("y", "P")], new Set())).toEqual({ kind: "reject" });
+  });
+
+  it("refused if also in a started game elsewhere (lined up on a รอเริ่ม court while still playing)", () => {
+    const both: LiveGame = { ...pending, playerIds: ["s1", "b", "c", "d"] };
+    expect(restPlan("s1", [both, started], [...base, q("y", "P")], new Set())).toEqual({ kind: "reject" });
+  });
+
+  it("not on any court: just rests", () => {
+    expect(restPlan("y", [pending, started], [...base, q("y", "P")], new Set())).toEqual({ kind: "rest" });
   });
 });

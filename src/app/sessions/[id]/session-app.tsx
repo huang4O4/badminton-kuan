@@ -333,7 +333,7 @@ function Setup({ st, act, busy, openSaved, onLevel, embedded }: { st: SessionSta
               <button className="pill" disabled={busy} onClick={() => act({ type: "rejoin", spId: p.id })}>กลับมา</button>
             ) : (
               p.status !== "playing" && (
-                <button className="x" disabled={busy} onClick={() => (p.gamesPlayed === 0 || confirm(`${p.nickname} กลับบ้านแล้ว? (ยังนับรวมในค่าใช้จ่าย)`)) && act({ type: "remove", spId: p.id })}>✕</button>
+                <button className="del-btn" disabled={busy} aria-label={`ลบ ${p.nickname}`} onClick={() => (p.gamesPlayed === 0 || confirm(`${p.nickname} กลับบ้านแล้ว? (ยังนับรวมในค่าใช้จ่าย)`)) && act({ type: "remove", spId: p.id })}>ลบ</button>
               )
             )}
           </div>

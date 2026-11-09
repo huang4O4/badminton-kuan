@@ -8,7 +8,7 @@ import { busyInMatch, canReserve, liveCourtOf } from "./reservations";
 import { courtNumbers, labelOf, parseCourtNumbers } from "./courts";
 import { computeRanking, countsForRank } from "./ranking";
 import { reopenError } from "./reopen";
-import { NEW_PLAYER_STATUS, ownStatusChange } from "./ready";
+import { NEW_PLAYER_STATUS, ownStatusChange, restPlan } from "./ready";
 import { canEndMatch, SHARE_CODE_RE, type LineProfile } from "./player-flow";
 import { moveTeam, pickNext, queuedIds, teamIsReady, type QueueTeam } from "./team-queue";
 import type { CourtView, FinishedGame, QueueTeamView, RankEntry, SessionInfo, SessionPlayerView, SessionState, Viewer } from "./types";
@@ -422,13 +422,22 @@ export async function swapPlayer(sessionId: string, matchId: string, outPlayerId
 }
 
 export async function setResting(sessionId: string, spId: string, resting: boolean) {
-  const p = (await loadPlayers(sessionId)).find((x) => x.id === spId);
+  const players = await loadPlayers(sessionId);
+  const p = players.find((x) => x.id === spId);
   if (!p) throw new HttpError(404, "ไม่พบผู้เล่น");
-  if (p.status === "playing") throw new HttpError(400, "ผู้เล่นกำลังเล่นอยู่ รอจบเกมก่อน");
   if (resting) {
+    // on a court still รอเริ่ม: hand the slot to the next free ready player, or cancel that game when nobody is free
+    const [live, teams] = await Promise.all([loadLiveMatches(sessionId), loadTeams(sessionId)]);
+    const games = live.map((m) => ({ id: m.id, courtNo: m.court_no, started: m.started !== false, playerIds: m.match_players.map((x) => x.player_id) }));
+    const plan = restPlan(p.playerId, games, players.map(toQueue), queuedIds(teams));
+    if (plan.kind === "reject") throw new HttpError(400, "ผู้เล่นกำลังเล่นอยู่ รอจบเกมก่อน");
+    if (plan.kind === "swap") await swapPlayer(sessionId, plan.matchId, p.playerId, plan.inPlayerId);
+    if (plan.kind === "cancel") await finishMatch(sessionId, plan.matchId, "cancelled");
     await setSPIf(spId, ["waiting", "resting"], { status: "resting" });
     await dropReservation(sessionId, p.playerId); // their waiting team becomes incomplete; topped up from the queue later
+    if (plan.kind === "cancel") await fillCourts(sessionId, [plan.courtNo]);
   } else {
+    if (p.status === "playing") throw new HttpError(400, "ผู้เล่นกำลังเล่นอยู่ รอจบเกมก่อน");
     await setSPIf(spId, ["resting", "waiting"], { status: "waiting", queued_at: new Date().toISOString() });
     await autoFill(sessionId);
   }
@@ -632,7 +641,8 @@ export async function setOwnReady(code: string, viewer: Pick<Viewer, "player">, 
   if (s.status === "ended") throw new HttpError(400, "ก๊วนนี้จบแล้ว");
   const me = viewer.player?.playerId ?? null;
   const sp = me ? (await loadPlayers(s.id as string)).find((p) => p.playerId === me) : undefined;
-  const d = ownStatusChange(me, sp, ready);
+  const started = !!me && (await loadLiveMatches(s.id as string)).some((m) => m.started !== false && m.match_players.some((x) => x.player_id === me));
+  const d = ownStatusChange(me, sp, ready, started);
   if (!d.ok) throw new HttpError(d.status, d.error);
   if (d.change) await setResting(s.id as string, sp!.id, !ready);
 }
