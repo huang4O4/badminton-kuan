@@ -7,14 +7,14 @@ import { ConfirmEnd, CourtCard, GamesCard, QueueCard, TeamQueueCard, teamPoints 
 import { LevelPicker } from "@/components/level-picker";
 import { CourtNumbersEditor, courtNumbersValid } from "@/components/court-numbers";
 import { RankTab, Tabs, type Tab } from "@/components/rank";
-import { BottomNav, LevelsProvider, Lv, thaiDate, timeRange } from "@/components/ui";
+import { Av, BottomNav, LevelsProvider, Lv, thaiDate, timeRange } from "@/components/ui";
 import { api, bangkokToday } from "@/lib/client";
 import { notReadyLabel, onCourtLabel } from "@/lib/ready";
 import { reopenError } from "@/lib/reopen";
 import { busyHint, reservableGroups } from "@/lib/reservations";
 import type { QueueTeamView, SessionPlayerView, SessionState } from "@/lib/types";
 
-type Saved = { id: string; nickname: string };
+type Saved = { id: string; nickname: string; picture_url: string | null };
 const nameOf = (st: { players: SessionPlayerView[] }, id: string) => st.players.find((p) => p.playerId === id)?.nickname ?? "?";
 
 export default function SessionApp({ initial }: { initial: SessionState }) {
@@ -314,6 +314,7 @@ function Setup({ st, act, busy, openSaved, onLevel, embedded }: { st: SessionSta
         <p className="mut" style={{ marginTop: 4 }}>แตะป้ายระดับเพื่อเปลี่ยนระดับ · แตะสถานะเพื่อสลับ พร้อม/ไม่พร้อม</p>
         {st.players.map((p) => (
           <div className="q" key={p.id} style={p.status === "left" ? { opacity: 0.5 } : undefined}>
+            <Av name={p.nickname} src={p.pictureUrl} />
             <button style={{ background: "none", border: 0 }} disabled={busy} onClick={() => onLevel(p)} aria-label={`เปลี่ยนระดับ ${p.nickname}`}><Lv level={p.level} /></button>
             <span style={{ flex: 1 }}>{p.nickname}</span>
             {p.status === "waiting" || p.status === "resting" ? (
@@ -365,6 +366,7 @@ function SavedSheet({ st, act, close }: { st: SessionState; act: Act; close: () 
       {avail.map((p) => (
         <label className="q" key={p.id} style={{ cursor: "pointer" }}>
           <input type="checkbox" checked={pick.has(p.id)} onChange={() => toggle(p.id)} style={{ width: 20, height: 20 }} />
+          <Av name={p.nickname} src={p.picture_url} />
           <span style={{ flex: 1 }}>{p.nickname}</span>
         </label>
       ))}

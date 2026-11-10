@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 export async function GET() {
   try {
     const user = await apiUser();
-    const { data, error } = await db().from("players").select("id,nickname").eq("organizer_id", user.id).order("nickname");
+    const { data, error } = await db().from("players").select("id,nickname,picture_url").eq("organizer_id", user.id).order("nickname");
     if (error) throw new Error(error.message);
     return Response.json(data);
   } catch (e) {
