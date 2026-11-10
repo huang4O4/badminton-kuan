@@ -1,8 +1,8 @@
 "use client";
 import { useState } from "react";
-import { addLevelError, levelTone, MAX_LEVEL_NAME, MIN_LEVELS } from "@/lib/levels";
+import { addLevelError, levelTone, MAX_LEVEL_NAME } from "@/lib/levels";
 
-/** สร้างก๊วนใหม่ · ระดับมือ: ordered weakest → strongest; add at the strong end, remove any (min 2). No renaming. */
+/** สร้างก๊วนใหม่ · ระดับมือ: ordered weakest → strongest; add at the strong end, remove any (even all, to start over). No renaming. */
 export function LevelsEditor({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const [name, setName] = useState("");
   const [err, setErr] = useState("");
@@ -24,7 +24,7 @@ export function LevelsEditor({ value, onChange }: { value: string[]; onChange: (
             <span className="no">{i + 1}</span>
             <span className={`lv ${levelTone(value, l)}`}>{l}</span>
             <span className="pts">ระดับ {i + 1}</span>
-            <button type="button" className="del-btn" disabled={value.length <= MIN_LEVELS} onClick={() => onChange(value.filter((x) => x !== l))}>ลบ</button>
+            <button type="button" className="del-btn" onClick={() => onChange(value.filter((x) => x !== l))}>ลบ</button>
           </div>
         ))}
       </div>
@@ -40,7 +40,9 @@ export function LevelsEditor({ value, onChange }: { value: string[]; onChange: (
         />
         <button type="button" className="btn" disabled={!name.trim()} onClick={add}>＋ เพิ่ม</button>
       </div>
-      {err ? <p className="hint-bad" style={{ marginTop: 6 }}>{err}</p> : <p className="mut" style={{ marginTop: 6 }}>ระดับใหม่ต่อท้าย (เก่งสุด) · ลบได้ แต่ต้องเหลืออย่างน้อย {MIN_LEVELS} ระดับ</p>}
+      {err ? <p className="hint-bad" style={{ marginTop: 6 }}>{err}</p>
+        : value.length === 0 ? <p className="hint-bad" style={{ marginTop: 6 }}>ยังไม่มีระดับ · เพิ่มอย่างน้อย 1 ระดับ (ระดับแรก = อ่อนสุด)</p>
+        : <p className="mut" style={{ marginTop: 6 }}>ระดับใหม่ต่อท้าย (เก่งสุด) · ลบได้ทั้งหมดเพื่อเรียงใหม่</p>}
     </>
   );
 }

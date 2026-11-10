@@ -18,6 +18,7 @@ export default function NewSessionForm() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (!levels.length) return setErr("เพิ่มระดับมืออย่างน้อย 1 ระดับก่อนสร้างก๊วน");
     setBusy(true);
     setErr("");
     try {

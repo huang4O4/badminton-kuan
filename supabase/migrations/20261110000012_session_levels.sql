@@ -14,7 +14,7 @@ update public.sessions set levels = array['ลูกเจี๊ยบ','ไก�
 alter table public.sessions alter column levels set default array['ลูกเจี๊ยบ','ไก่โอ๊ค','ไก่แจ้','ไก่ชน'];
 alter table public.sessions alter column levels set not null;
 alter table public.sessions drop constraint if exists sessions_levels_check;
-alter table public.sessions add constraint sessions_levels_check check (cardinality(levels) between 2 and 6);
+alter table public.sessions add constraint sessions_levels_check check (cardinality(levels) between 1 and 6);
 
 alter table public.players drop constraint if exists players_level_check;
 alter table public.players alter column level drop not null;

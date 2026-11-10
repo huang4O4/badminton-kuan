@@ -53,11 +53,13 @@ h1, h2, h3, b, strong, .h, .btn, .pill, .lv, .chip, .vs, .sum, .step, .nav a, la
 .btn.red { background: var(--red); border-color: var(--line); color: #fff; box-shadow: var(--shadow); }
 .btn.line { background: #06C755; color: #fff; }
 
-/* Level chips: grayscale steps, lighter → darker for 1 → 4 */
-/* level colours: the only hues in the ink theme, so the 4 levels read apart at a glance */
-:root { --lv-BG: #ffd84a; --lv-BG-fg: #111; --lv-N: #23824a; --lv-N-fg: #fff; --lv-S: #2f6fd6; --lv-S-fg: #fff; --lv-P: #d6332a; --lv-P-fg: #fff; }
+/* level colours by place in the ก๊วน's list (weakest → strongest): yellow, green, sky, navy, orange, red */
+:root {
+  --lv-L1: #ffd84a; --lv-L1-fg: #111; --lv-L2: #23824a; --lv-L2-fg: #fff; --lv-L3: #38bdf8; --lv-L3-fg: #0c2a3d;
+  --lv-L4: #1e3a8a; --lv-L4-fg: #fff; --lv-L5: #f97316; --lv-L5-fg: #fff; --lv-L6: #d6332a; --lv-L6-fg: #fff;
+}
 .lv { display: inline-block; min-width: 30px; padding: 1px 9px; border-radius: 99px; border: 0; font-size: 11px; font-weight: 700; line-height: 1.6; color: #111; text-align: center; white-space: nowrap; flex: none; }
-.lv.BG { background: var(--lv-BG); color: var(--lv-BG-fg); } .lv.N { background: var(--lv-N); color: var(--lv-N-fg); } .lv.S { background: var(--lv-S); color: var(--lv-S-fg); } .lv.P { background: var(--lv-P); color: var(--lv-P-fg); }
+.lv.L1 { background: var(--lv-L1); color: var(--lv-L1-fg); } .lv.L2 { background: var(--lv-L2); color: var(--lv-L2-fg); } .lv.L3 { background: var(--lv-L3); color: var(--lv-L3-fg); } .lv.L4 { background: var(--lv-L4); color: var(--lv-L4-fg); } .lv.L5 { background: var(--lv-L5); color: var(--lv-L5-fg); } .lv.L6 { background: var(--lv-L6); color: var(--lv-L6-fg); }
 .lv-legend { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mut { color: var(--muted); font-size: 12px; }
@@ -90,11 +92,13 @@ button.pill { cursor: pointer; }
 .q.hi { background: #f4f4f4; }
 .chip { flex: 1; min-height: 50px; border-radius: 6px; border: 1.5px solid var(--line); display: grid; place-items: center; font-weight: 700; background: #fff; cursor: pointer; line-height: 1.2; padding: 4px 2px; font-size: 13px; }
 .chip small { font-size: 10px; font-weight: 400; }
-.chip.on-BG { background: var(--lv-BG); color: var(--lv-BG-fg); box-shadow: var(--shadow); }
-.chip.on-N { background: var(--lv-N); color: var(--lv-N-fg); box-shadow: var(--shadow); }
-.chip.on-S { background: var(--lv-S); color: var(--lv-S-fg); box-shadow: var(--shadow); }
-.chip.on-P { background: var(--lv-P); color: var(--lv-P-fg); box-shadow: var(--shadow); }
-.chip.c-BG { box-shadow: inset 0 -6px 0 var(--lv-BG); } .chip.c-N { box-shadow: inset 0 -6px 0 var(--lv-N); } .chip.c-S { box-shadow: inset 0 -6px 0 var(--lv-S); } .chip.c-P { box-shadow: inset 0 -6px 0 var(--lv-P); }
+.chip.on-L1 { background: var(--lv-L1); color: var(--lv-L1-fg); box-shadow: var(--shadow); }
+.chip.on-L2 { background: var(--lv-L2); color: var(--lv-L2-fg); box-shadow: var(--shadow); }
+.chip.on-L3 { background: var(--lv-L3); color: var(--lv-L3-fg); box-shadow: var(--shadow); }
+.chip.on-L4 { background: var(--lv-L4); color: var(--lv-L4-fg); box-shadow: var(--shadow); }
+.chip.on-L5 { background: var(--lv-L5); color: var(--lv-L5-fg); box-shadow: var(--shadow); }
+.chip.on-L6 { background: var(--lv-L6); color: var(--lv-L6-fg); box-shadow: var(--shadow); }
+.chip.c-L1 { box-shadow: inset 0 -6px 0 var(--lv-L1); } .chip.c-L2 { box-shadow: inset 0 -6px 0 var(--lv-L2); } .chip.c-L3 { box-shadow: inset 0 -6px 0 var(--lv-L3); } .chip.c-L4 { box-shadow: inset 0 -6px 0 var(--lv-L4); } .chip.c-L5 { box-shadow: inset 0 -6px 0 var(--lv-L5); } .chip.c-L6 { box-shadow: inset 0 -6px 0 var(--lv-L6); }
 .inp { width: 100%; height: 48px; border-radius: 4px; border: 1.5px solid var(--line); padding: 0 14px; font-size: 15px; background: #fff; }
 .inp:focus { outline: 3px solid #c9a22766; }
 label.f { display: block; font-size: 13px; font-weight: 700; margin: 10px 0 6px; }
@@ -339,13 +343,8 @@ button.stat-pill { cursor: pointer; }
 .del-btn:active { background: #fef2f2; }
 .del-btn:disabled { opacity: .5; cursor: default; }
 
-/* V7 ระดับมือ per ก๊วน: extra levels rotate purple, pink, brown, slate; no level = grey outline */
-:root { --lv-X1: #7c3aed; --lv-X2: #db2777; --lv-X3: #92400e; --lv-X4: #475569; }
-.lv.X1 { background: var(--lv-X1); color: #fff; } .lv.X2 { background: var(--lv-X2); color: #fff; } .lv.X3 { background: var(--lv-X3); color: #fff; } .lv.X4 { background: var(--lv-X4); color: #fff; }
+/* V7 ระดับมือ per ก๊วน: no level = grey outline */
 .lv.none { background: #fff; color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--line); font-weight: 600; }
-.chip.on-X1 { background: var(--lv-X1); color: #fff; box-shadow: var(--shadow); } .chip.on-X2 { background: var(--lv-X2); color: #fff; box-shadow: var(--shadow); }
-.chip.on-X3 { background: var(--lv-X3); color: #fff; box-shadow: var(--shadow); } .chip.on-X4 { background: var(--lv-X4); color: #fff; box-shadow: var(--shadow); }
-.chip.c-X1 { box-shadow: inset 0 -6px 0 var(--lv-X1); } .chip.c-X2 { box-shadow: inset 0 -6px 0 var(--lv-X2); } .chip.c-X3 { box-shadow: inset 0 -6px 0 var(--lv-X3); } .chip.c-X4 { box-shadow: inset 0 -6px 0 var(--lv-X4); }
 .lv-chips { display: grid; gap: 6px; }
 .lv-chips .chip { min-width: 0; font-size: 12px; padding: 4px 1px; overflow-wrap: anywhere; }
 .lvl-list { margin-top: 8px; }

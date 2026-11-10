@@ -13,10 +13,11 @@ describe("ระดับมือ list (สร้างก๊วนใหม่
     expect(sessionLevels(null)).toEqual(DEFAULT_LEVELS); // existing ก๊วน
   });
 
-  it("accepts a custom list, trimmed, 2..6 unique names of at most 12 characters", () => {
+  it("accepts a custom list, trimmed, 1..6 unique names of at most 12 characters", () => {
     expect(parseLevels([" มือใหม่ ", "เก่ง"])).toEqual({ ok: true, levels: ["มือใหม่", "เก่ง"] });
     expect(parseLevels(FIVE)).toEqual({ ok: true, levels: FIVE });
-    expect(parseLevels(["a"]).ok).toBe(false);
+    expect(parseLevels(["1"])).toEqual({ ok: true, levels: ["1"] }); // a single level is fine
+    expect(parseLevels([]).ok).toBe(false); // emptying the list is only for starting over
     expect(parseLevels(["a", "b", "c", "d", "e", "f", "g"]).ok).toBe(false);
     expect(parseLevels(["a", " a"]).ok).toBe(false);
     expect(parseLevels(["a", "1234567890123"]).ok).toBe(false);
@@ -39,12 +40,13 @@ describe("ระดับมือ list (สร้างก๊วนใหม่
     expect(levelPoints(FIVE, null)).toBeNull();
   });
 
-  it("defaults keep their colours, extras rotate purple, pink, brown, slate", () => {
-    expect(DEFAULT_LEVELS.map((l) => levelTone(DEFAULT_LEVELS, l))).toEqual(["BG", "N", "S", "P"]);
-    expect(levelTone(DEFAULT_LEVELS.slice(1), "ไก่ชน")).toBe("P");
-    expect(levelTone(["ไก่แจ้", "a", "b", "c", "d", "e"], "a")).toBe("X1");
-    expect(["a", "b", "c", "d", "e"].map((l) => levelTone(["ไก่แจ้", "a", "b", "c", "d", "e"], l))).toEqual(["X1", "X2", "X3", "X4", "X1"]);
+  it("colours follow the place in the list: yellow, green, sky, navy, orange, red", () => {
+    expect(DEFAULT_LEVELS.map((l) => levelTone(DEFAULT_LEVELS, l))).toEqual(["L1", "L2", "L3", "L4"]);
+    const six = ["1", "2", "3", "4", "5", "6"];
+    expect(six.map((l) => levelTone(six, l))).toEqual(["L1", "L2", "L3", "L4", "L5", "L6"]);
+    expect(levelTone(DEFAULT_LEVELS.slice(1), "ไก่ชน")).toBe("L3"); // removing one recolours by the new order
     expect(levelTone(FIVE, null)).toBe("none");
+    expect(levelTone(FIVE, "ไม่มีในก๊วนนี้")).toBe("none");
   });
 
   it("the migration wipes every saved level and gives old ก๊วน the defaults", () => {

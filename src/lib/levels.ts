@@ -3,16 +3,14 @@
  * A level is stored by its name; its pairing points are its place in that list (1..n). Pure helpers (no I/O).
  */
 export const DEFAULT_LEVELS = ["ลูกเจี๊ยบ", "ไก่โอ๊ค", "ไก่แจ้", "ไก่ชน"];
-export const MIN_LEVELS = 2;
+/** a ก๊วน needs at least 1 level; while editing the list may be emptied to start over */
+export const MIN_LEVELS = 1;
 export const MAX_LEVELS = 6;
 export const MAX_LEVEL_NAME = 12;
 
 /** A level name (one entry of the ก๊วน's list); null = ยังไม่มีระดับ. */
 export type Level = string;
 
-/** The 4 defaults keep their chip colours; extra levels rotate purple, pink, brown, slate (X1..X4 in globals.css). */
-const DEFAULT_TONE: Record<string, string> = { ลูกเจี๊ยบ: "BG", ไก่โอ๊ค: "N", ไก่แจ้: "S", ไก่ชน: "P" };
-const EXTRA_TONES = ["X1", "X2", "X3", "X4"];
 
 /** The session's list (null / bad data on old rows = the 4 defaults). */
 export function sessionLevels(raw: unknown): string[] {
@@ -25,12 +23,13 @@ export function levelPoints(levels: string[], level: string | null | undefined):
   return i < 0 ? null : i + 1;
 }
 
-/** CSS tone class for a level chip ("none" = ยังไม่มีระดับ). */
+/**
+ * CSS tone class for a level chip, by place in the list (weakest → strongest):
+ * L1 yellow, L2 green, L3 sky, L4 navy, L5 orange, L6 red (globals.css). "none" = ยังไม่มีระดับ.
+ */
 export function levelTone(levels: string[], level: string | null | undefined): string {
-  if (!level || !levels.includes(level)) return "none";
-  if (DEFAULT_TONE[level]) return DEFAULT_TONE[level];
-  const extras = levels.filter((l) => !DEFAULT_TONE[l]);
-  return EXTRA_TONES[extras.indexOf(level) % EXTRA_TONES.length];
+  const n = levelPoints(levels, level);
+  return n === null ? "none" : `L${n}`;
 }
 
 export function isSessionLevel(levels: string[], v: unknown): v is string {
