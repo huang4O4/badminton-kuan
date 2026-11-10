@@ -8,7 +8,7 @@ import { busyInMatch, canReserve, inNotStarted, liveCourtOf, startedCourtOf, typ
 import { courtNumbers, labelOf, parseCourtNumbers } from "./courts";
 import { computeRanking, countsForRank } from "./ranking";
 import { reopenError } from "./reopen";
-import { NEW_PLAYER_STATUS, ownStatusChange, restPlan } from "./ready";
+import { NEW_PLAYER_STATUS, ownStatusChange, restPlan, statusAfterClose } from "./ready";
 import { canEndMatch, SHARE_CODE_RE, type LineProfile } from "./player-flow";
 import { moveTeam, pickNext, queuedIds, teamIsReady, type QueueTeam } from "./team-queue";
 import type { CourtView, FinishedGame, QueueTeamView, RankEntry, SessionInfo, SessionPlayerView, SessionState, Viewer } from "./types";
@@ -560,10 +560,15 @@ export async function resetRank(sessionId: string) {
   check(await db().from("sessions").update({ rank_reset_at: new Date().toISOString() }).eq("id", sessionId));
 }
 
+/**
+ * ปิดก๊วน: end/cancel live games, clear waiting teams, mark ended, then everyone not `left` becomes ไม่พร้อม so a
+ * reopen never puts people on court from a stale พร้อม. Same as the auto_close_stale SQL (pg_cron).
+ */
 export async function endSession(sessionId: string) {
   for (const m of await loadLiveMatches(sessionId)) await finishMatch(sessionId, m.id, m.started === false ? "cancelled" : "finished");
   check(await db().from("queue_teams").delete().eq("session_id", sessionId));
   check(await db().from("sessions").update({ status: "ended" }).eq("id", sessionId));
+  check(await db().from("session_players").update({ status: statusAfterClose("waiting") }).eq("session_id", sessionId).neq("status", "left"));
 }
 
 export async function updateSettings(sessionId: string, patch: { courts?: number; court_numbers?: unknown; total_price?: number; name?: string; location?: string | null; play_date?: string; start_time?: string | null; end_time?: string | null }) {

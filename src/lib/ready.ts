@@ -71,3 +71,6 @@ export function onCourtLabel(courts: { match: null | { started: boolean; teamA: 
   const mine = courts.filter((c) => c.match && [...c.match.teamA, ...c.match.teamB].some((p) => p.playerId === playerId));
   return mine.length && mine.every((c) => !c.match!.started) ? "รอเริ่ม" : "กำลังเล่น";
 }
+
+/** ปิดก๊วน (manual or auto-close): everyone still in the ก๊วน becomes ไม่พร้อม; players who left stay left. */
+export const statusAfterClose = (status: SPStatus): SPStatus => (status === "left" ? "left" : "resting");
