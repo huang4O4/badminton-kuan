@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { nextAutoFour, type QueuePlayer } from "../src/lib/pairing";
 import { busyHint, busyInMatch, canReserve, liveCourtOf, reservableGroups, skipLabel, type LiveRow } from "../src/lib/reservations";
-import type { Level } from "../src/lib/levels";
+type Level = "BG" | "N" | "S" | "P";
+const PTS: Record<Level, number> = { BG: 1, N: 2, S: 3, P: 4 };
 
-const q = (id: string, level: Level, status: QueuePlayer["status"] = "waiting", queuedAt = 0): QueuePlayer => ({ playerId: id, level, status, gamesPlayed: 0, queuedAt });
+const q = (id: string, level: Level, status: QueuePlayer["status"] = "waiting", queuedAt = 0): QueuePlayer => ({ playerId: id, points: PTS[level], status, gamesPlayed: 0, queuedAt });
 
 // court 2: x, y, z, w playing (started). court 3: k, l, m, n รอเริ่ม.
 const live: LiveRow[] = [

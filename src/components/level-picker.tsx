@@ -1,20 +1,26 @@
 "use client";
-import { LEVEL_LABEL, LEVEL_POINTS, LEVELS, type Level } from "@/lib/levels";
+import { levelTone } from "@/lib/levels";
 
-export function LevelPicker({ value, onChange }: { value: Level | null; onChange: (l: Level) => void }) {
+/** Pick one level from the ก๊วน's list (weakest → strongest); shows "ระดับ n" under each name. */
+export function LevelPicker({ levels, value, onChange, legend = true }: { levels: string[]; value: string | null; onChange: (l: string) => void; legend?: boolean }) {
   return (
     <>
-      <div className="row">
-        {LEVELS.map((l) => (
-          <button type="button" key={l} className={`chip ${value === l ? `on-${l}` : `c-${l}`}`} onClick={() => onChange(l)}>
-            <span>{LEVEL_LABEL[l]}<br /><small>ระดับ {LEVEL_POINTS[l]}</small></span>
-          </button>
-        ))}
+      <div className="lv-chips" style={{ gridTemplateColumns: `repeat(${levels.length <= 5 ? levels.length : 3}, 1fr)` }}>
+        {levels.map((l, i) => {
+          const t = levelTone(levels, l);
+          return (
+            <button type="button" key={l} className={`chip ${value === l ? `on-${t}` : `c-${t}`}`} onClick={() => onChange(l)}>
+              <span>{l}<br /><small>ระดับ {i + 1}</small></span>
+            </button>
+          );
+        })}
       </div>
-      <div className="lv-legend mut">
-        {LEVELS.map((l) => <span key={l} className={`lv ${l}`}>{LEVEL_LABEL[l]} {LEVEL_POINTS[l]}</span>)}
-        <span>(มือใหม่ → เก่งสุด)</span>
-      </div>
+      {legend && (
+        <div className="lv-legend mut">
+          {levels.map((l, i) => <span key={l} className={`lv ${levelTone(levels, l)}`}>{l} {i + 1}</span>)}
+          <span>(มือใหม่ → เก่งสุด)</span>
+        </div>
+      )}
     </>
   );
 }

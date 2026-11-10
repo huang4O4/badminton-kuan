@@ -1,12 +1,11 @@
 "use client";
 import { useRef, useState } from "react";
-import { LEVEL_POINTS } from "@/lib/levels";
 import { nextUpText } from "@/lib/next-up";
 import { skipLabel } from "@/lib/reservations";
 import type { CourtView, QueueTeamView, SessionPlayerView } from "@/lib/types";
 import { Av, Lv } from "./ui";
 
-export const teamPoints = (players: SessionPlayerView[]) => players.reduce((a, p) => a + LEVEL_POINTS[p.level], 0);
+export const teamPoints = (players: SessionPlayerView[]) => players.reduce((a, p) => a + (p.points ?? 0), 0);
 
 /** Long-press (~0.5 s) handler props; a normal tap does nothing so scrolling stays safe. */
 export function useLongPress(onLong: () => void, ms = 500) {

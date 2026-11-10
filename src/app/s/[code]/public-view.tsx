@@ -2,8 +2,8 @@
 import { baht } from "@/components/ui";
 import { useEffect, useState } from "react";
 import { ConfirmEnd, CourtCard, GamesCard, QueueCard, TeamQueueCard } from "@/components/court";
-import { Av, Lv, thaiDate, timeRange } from "@/components/ui";
-import { LEVEL_LABEL, LEVEL_POINTS, LEVELS, type Level } from "@/lib/levels";
+import { Av, LevelsProvider, Lv, thaiDate, timeRange } from "@/components/ui";
+import { LevelPicker } from "@/components/level-picker";
 import { canEndMatch } from "@/lib/player-flow";
 import { notReadyLabel } from "@/lib/ready";
 import Splash from "@/components/splash";
@@ -81,7 +81,7 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
   }, [code]);
   const s = st.session;
   return (
-    <>
+    <LevelsProvider levels={s.levels}>
       <Splash code={code} />
       <div className="top">
         <div className="top-row">
@@ -176,6 +176,7 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
       {registering && viewer.account && (
         <RegisterSheet
           code={code}
+          levels={s.levels}
           account={viewer.account}
           close={() => setRegistering(false)}
           done={(v) => {
@@ -187,7 +188,7 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
         />
       )}
       {toast && <div className="toast">{toast}</div>}
-    </>
+    </LevelsProvider>
   );
 }
 
@@ -229,9 +230,9 @@ function MeBar({ st, name, picture, playerId, code, busy, onReady }: { st: Publi
 }
 
 /** ลงทะเบียนเล่นก๊วนนี้: LINE avatar, nickname (from the LINE name, editable), level. Roster only. */
-function RegisterSheet({ code, account, close, done }: { code: string; account: NonNullable<Viewer["account"]>; close: () => void; done: (v: Viewer) => void }) {
+function RegisterSheet({ code, levels, account, close, done }: { code: string; levels: string[]; account: NonNullable<Viewer["account"]>; close: () => void; done: (v: Viewer) => void }) {
   const [nickname, setNickname] = useState((account.name ?? "").slice(0, 40));
-  const [level, setLevel] = useState<Level | null>(null);
+  const [level, setLevel] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   async function submit() {
@@ -260,18 +261,12 @@ function RegisterSheet({ code, account, close, done }: { code: string; account: 
         <label className="f" style={{ marginTop: 0 }}>ชื่อเล่น</label>
         <input className="inp" value={nickname} maxLength={40} onChange={(e) => setNickname(e.target.value)} />
         <p className="mut" style={{ margin: "6px 0 12px" }}>ดึงจากชื่อ LINE ได้ · แก้เป็นชื่อที่เพื่อนเรียกได้</p>
-        <label className="f">ระดับมือ</label>
-        <div className="row" style={{ gap: 6, margin: "10px 0" }}>
-          {LEVELS.map((l) => (
-            <button type="button" key={l} className={`chip ${level === l ? `on-${l}` : `c-${l}`}`} onClick={() => setLevel(l)}>
-              <span>{LEVEL_LABEL[l]}<br /><small>ระดับ {LEVEL_POINTS[l]}</small></span>
-            </button>
-          ))}
-        </div>
+        <label className="f">ระดับมือ <span className="mut" style={{ fontWeight: 400 }}>({levels.length} ระดับของก๊วนนี้)</span></label>
+        <div style={{ margin: "10px 0" }}><LevelPicker levels={levels} value={level} onChange={setLevel} legend={false} /></div>
         <p className="mut" style={{ margin: "8px 0 14px" }}>มือใหม่ → เก่งสุด · ผู้จัดแก้ระดับทีหลังได้</p>
         <div className="hint" style={{ marginBottom: 14 }}>
           หลังลงทะเบียน ชื่อของคุณจะอยู่ในรายชื่อของก๊วนนี้ · ผู้จัดเป็นคนเพิ่มเข้าคิว<br />
-          · ชื่อเล่น: <b>{nickname.trim() || "—"}</b> · ระดับ: <b>{level ? LEVEL_LABEL[level] : "—"}</b>
+          · ชื่อเล่น: <b>{nickname.trim() || "—"}</b> · ระดับ: <b>{level ?? "—"}</b>
         </div>
         {err && <p className="hint-bad">⚠ {err}</p>}
         <button className="btn" style={{ marginBottom: 8 }} disabled={busy || !nickname.trim() || !level} onClick={submit}>✓ ลงทะเบียน</button>

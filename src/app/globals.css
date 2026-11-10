@@ -338,3 +338,23 @@ button.stat-pill { cursor: pointer; }
 .del-btn { flex: none; background: #fff; color: #b8322a; border: 1.5px solid #f5c2c0; border-radius: 6px; padding: 3px 10px; font-size: 12px; font-weight: 700; font-family: var(--font-kanit), "Kanit", sans-serif; line-height: 1.4; cursor: pointer; white-space: nowrap; }
 .del-btn:active { background: #fef2f2; }
 .del-btn:disabled { opacity: .5; cursor: default; }
+
+/* V7 ระดับมือ per ก๊วน: extra levels rotate purple, pink, brown, slate; no level = grey outline */
+:root { --lv-X1: #7c3aed; --lv-X2: #db2777; --lv-X3: #92400e; --lv-X4: #475569; }
+.lv.X1 { background: var(--lv-X1); color: #fff; } .lv.X2 { background: var(--lv-X2); color: #fff; } .lv.X3 { background: var(--lv-X3); color: #fff; } .lv.X4 { background: var(--lv-X4); color: #fff; }
+.lv.none { background: #fff; color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--line); font-weight: 600; }
+.chip.on-X1 { background: var(--lv-X1); color: #fff; box-shadow: var(--shadow); } .chip.on-X2 { background: var(--lv-X2); color: #fff; box-shadow: var(--shadow); }
+.chip.on-X3 { background: var(--lv-X3); color: #fff; box-shadow: var(--shadow); } .chip.on-X4 { background: var(--lv-X4); color: #fff; box-shadow: var(--shadow); }
+.chip.c-X1 { box-shadow: inset 0 -6px 0 var(--lv-X1); } .chip.c-X2 { box-shadow: inset 0 -6px 0 var(--lv-X2); } .chip.c-X3 { box-shadow: inset 0 -6px 0 var(--lv-X3); } .chip.c-X4 { box-shadow: inset 0 -6px 0 var(--lv-X4); }
+.lv-chips { display: grid; gap: 6px; }
+.lv-chips .chip { min-width: 0; font-size: 12px; padding: 4px 1px; overflow-wrap: anywhere; }
+.lvl-list { margin-top: 8px; }
+.lvl-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px dashed #bbb; min-height: 46px; }
+.lvl-row:last-child { border-bottom: 0; }
+.lvl-row .no { width: 22px; height: 22px; border-radius: 50%; background: #f3f4f6; border: 1.5px solid var(--line); display: grid; place-items: center; font-family: var(--font-kanit), "Kanit", sans-serif; font-weight: 700; font-size: 11px; color: #4b5563; flex: none; }
+.lvl-row .pts { flex: 1; font-size: 13px; color: var(--muted); }
+.lvl-ends { font-size: 11px; color: var(--muted); font-family: var(--font-kanit), "Kanit", sans-serif; font-weight: 600; margin-top: 6px; }
+.lvl-add { display: flex; gap: 8px; margin-top: 10px; }
+.lvl-add .inp { flex: 1; margin: 0; }
+.lvl-add .btn { width: auto; flex: none; padding: 0 18px; }
+.st-wait { color: var(--wait); font-weight: 600; }

@@ -76,7 +76,7 @@ export async function POST(req: Request, { params }: Ctx) {
         await engine.setResting(id, String(b.spId), Boolean(b.resting));
         break;
       case "level":
-        await engine.setLevel(user, id, String(b.spId), String(b.level));
+        await engine.setLevel(id, String(b.spId), String(b.level));
         break;
       case "remove":
         await engine.removeFromSession(id, String(b.spId));

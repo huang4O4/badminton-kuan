@@ -1,4 +1,3 @@
-import type { Level } from "./levels";
 
 export type SPStatus = "waiting" | "playing" | "resting" | "left";
 
@@ -8,7 +7,10 @@ export interface SessionPlayerView {
   nickname: string;
   /** LINE profile picture when the player registered with LINE (null = initials) */
   pictureUrl: string | null;
-  level: Level;
+  /** level name from this ก๊วน's list; null = ยังไม่มีระดับ (never auto-picked) */
+  level: string | null;
+  /** pairing points = place of `level` in the ก๊วน's list (1 = weakest); null when no level */
+  points: number | null;
   status: SPStatus;
   gamesPlayed: number;
   queuedAt: string;
@@ -62,6 +64,8 @@ export interface SessionInfo {
   auto_start: boolean;
   /** รีเซ็ตแรงค์ time; games that ended before it don't count for the ranking (null = never reset) */
   rank_reset_at: string | null;
+  /** ระดับมือ of this ก๊วน, weakest → strongest (set on create, fixed) */
+  levels: string[];
   updated_at: string;
 }
 
@@ -113,7 +117,7 @@ export interface Viewer {
   /** logged in with LINE as a player (null = not logged in) */
   account: { name: string | null; picture: string | null } | null;
   /** this LINE account's entry in the session organizer's roster (null = not registered there yet) */
-  player: { playerId: string; nickname: string; level: Level } | null;
+  player: { playerId: string; nickname: string; level: string | null } | null;
   /** the session's organizer (logged in as organizer): may end any game */
   isOrganizer: boolean;
 }

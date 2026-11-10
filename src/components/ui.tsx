@@ -1,9 +1,5 @@
 import Link from "next/link";
-import { LEVEL_LABEL, type Level } from "@/lib/levels";
-
-export function Lv({ level }: { level: Level }) {
-  return <span className={`lv ${level}`} title={level}>{LEVEL_LABEL[level]}</span>;
-}
+export { Lv, LevelsProvider } from "./lv";
 
 /** LINE profile picture, or the first letter on grey when the player has no LINE account. */
 export function Av({ name, src, size = "sm", style }: { name: string; src?: string | null; size?: "sm" | "md" | "lg"; style?: React.CSSProperties }) {

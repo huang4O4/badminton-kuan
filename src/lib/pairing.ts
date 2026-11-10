@@ -1,10 +1,11 @@
-import { LEVEL_POINTS, type Level } from "./levels";
-
 /** A player who can be put on court. */
 export interface QueuePlayer {
   playerId: string;
-  level: Level;
+  /** pairing points = place in the ก๊วน's level list (1 = weakest); null = ยังไม่มีระดับ, never auto-picked */
+  points: number | null;
   status: "waiting" | "playing" | "resting" | "left";
+  /** status "playing" in a started game and not yet lined up on a รอเริ่ม court: may be picked for the next team */
+  busy?: boolean;
   gamesPlayed: number;
   /** epoch ms — when the player joined the back of the queue */
   queuedAt: number;
@@ -47,10 +48,10 @@ export function buildHistory(matches: PastMatch[]): History {
   return { partners, opponents };
 }
 
-/** Queue order: fewest games first, then longest waiting. Resting/playing/left are skipped. */
+/** Queue order: fewest games first, then longest waiting. Resting/playing/left and players with no level are skipped. */
 export function sortQueue<T extends QueuePlayer>(players: T[]): T[] {
   return players
-    .filter((p) => p.status === "waiting")
+    .filter((p) => p.status === "waiting" && p.points !== null)
     .sort((a, b) => a.gamesPlayed - b.gamesPlayed || a.queuedAt - b.queuedAt || a.playerId.localeCompare(b.playerId));
 }
 
@@ -60,7 +61,7 @@ export function selectNextFour<T extends QueuePlayer>(players: T[]): T[] | null 
 }
 
 /** All 3 ways to split 4 players into 2 doubles teams, scored. */
-export function scoreSplits(four: { playerId: string; level: Level }[], history: History): Split[] {
+export function scoreSplits(four: { playerId: string; points: number | null }[], history: History): Split[] {
   if (four.length !== 4) throw new Error("need exactly 4 players");
   const [p0, p1, p2, p3] = four;
   const combos: [typeof p0, typeof p0, typeof p0, typeof p0][] = [
@@ -69,8 +70,8 @@ export function scoreSplits(four: { playerId: string; level: Level }[], history:
     [p0, p3, p1, p2],
   ];
   return combos.map(([a1, a2, b1, b2]) => {
-    const sumA = LEVEL_POINTS[a1.level] + LEVEL_POINTS[a2.level];
-    const sumB = LEVEL_POINTS[b1.level] + LEVEL_POINTS[b2.level];
+    const sumA = (a1.points ?? 0) + (a2.points ?? 0);
+    const sumB = (b1.points ?? 0) + (b2.points ?? 0);
     const partnerRepeats =
       (history.partners.get(pairKey(a1.playerId, a2.playerId)) ?? 0) +
       (history.partners.get(pairKey(b1.playerId, b2.playerId)) ?? 0);
@@ -104,7 +105,7 @@ export function rankSplits(splits: Split[], rng: () => number = Math.random): Sp
   return withR.map((x) => x.s);
 }
 
-export function bestSplit(four: { playerId: string; level: Level }[], history: History, rng?: () => number): Split {
+export function bestSplit(four: { playerId: string; points: number | null }[], history: History, rng?: () => number): Split {
   return rankSplits(scoreSplits(four, history), rng)[0];
 }
 
@@ -116,7 +117,7 @@ const splitKey = (s: { teamA: string[]; teamB: string[] }) => {
 
 /** Re-roll: best split among the same 4 that is different from the current one. */
 export function rerollSplit(
-  four: { playerId: string; level: Level }[],
+  four: { playerId: string; points: number | null }[],
   current: { teamA: string[]; teamB: string[] },
   history: History,
   rng?: () => number,
@@ -150,8 +151,8 @@ export function nextAutoFour<T extends QueuePlayer>(players: T[], reserved: Set<
   return selectNextFour(players.filter((p) => !reserved.has(p.playerId)));
 }
 
-function scoreTeams(teamA: string[], teamB: string[], levelOf: Map<string, Level>, history: History): Split {
-  const pts = (ids: string[]) => ids.reduce((a, id) => a + LEVEL_POINTS[levelOf.get(id)!], 0);
+function scoreTeams(teamA: string[], teamB: string[], levelOf: Map<string, number | null>, history: History): Split {
+  const pts = (ids: string[]) => ids.reduce((a, id) => a + (levelOf.get(id) ?? 0), 0);
   const sumA = pts(teamA);
   const sumB = pts(teamB);
   let opponentRepeats = 0;
@@ -186,11 +187,11 @@ export function pickForCourt<T extends QueuePlayer>(
   history: History,
   rng?: () => number,
 ): Split | null {
-  const levelOf = new Map(players.map((p) => [p.playerId, p.level]));
-  const waiting = new Set(players.filter((p) => p.status === "waiting").map((p) => p.playerId));
+  const levelOf = new Map(players.map((p) => [p.playerId, p.points]));
+  const waiting = new Set(players.filter((p) => p.status === "waiting" && p.points !== null).map((p) => p.playerId));
   const keepA = (reservation?.teamA ?? []).filter((id) => waiting.has(id)).slice(0, 2);
   const keepB = (reservation?.teamB ?? []).filter((id) => waiting.has(id)).slice(0, 2);
-  if (!keepA.length && !keepB.length) return makeMatch(players.filter((p) => !reserved.has(p.playerId)), history, rng);
+  if (!keepA.length && !keepB.length) return pickFromEveryone(players, reserved, history, rng);
   if (keepA.length === 2 && keepB.length === 2) return scoreTeams(keepA, keepB, levelOf, history);
   const need = 4 - keepA.length - keepB.length;
   const fill = sortQueue(players.filter((p) => !reserved.has(p.playerId))).slice(0, need);
@@ -203,4 +204,36 @@ export function pickForCourt<T extends QueuePlayer>(
     return scoreTeams(a, b, levelOf, history);
   });
   return rankSplits(options, rng)[0];
+}
+
+/**
+ * Next balanced 4 from everyone: people waiting AND people still in a started game (`busy`), so courts mix instead
+ * of the 4 who just finished being put straight back together. Rules:
+ *  - fewest games first (a busy player's current game counts): anyone with fewer games than the 4th in line is in;
+ *  - the rest are the longest-waiting free players plus, possibly, the first few busy ones (never skipping someone
+ *    who has waited longer in the same group);
+ *  - among those options: best balance and fewest repeat partners/opponents, then fewest busy players.
+ * A group with busy players goes on a court as รอเริ่ม and waits for them (▶ locked). Not reserved, has a level.
+ */
+export function pickFromEveryone<T extends QueuePlayer>(players: T[], reserved: Set<string>, history: History, rng: () => number = Math.random): Split | null {
+  const eff = (p: T) => p.gamesPlayed + (p.busy ? 1 : 0);
+  const cand = players
+    .filter((p) => p.points !== null && !reserved.has(p.playerId) && (p.status === "waiting" || (p.status === "playing" && p.busy)))
+    .sort((a, b) => eff(a) - eff(b) || Number(!!a.busy) - Number(!!b.busy) || a.queuedAt - b.queuedAt || a.playerId.localeCompare(b.playerId));
+  if (cand.length < 4) return null;
+  const g = eff(cand[3]);
+  const must = cand.filter((p) => eff(p) < g);
+  const free = cand.filter((p) => eff(p) === g && !p.busy);
+  const busy = cand.filter((p) => eff(p) === g && p.busy);
+  const need = 4 - must.length;
+  let best: { split: Split; score: number; busy: number } | null = null;
+  for (let k = 0; k <= need; k++) {
+    if (need - k > free.length || k > busy.length) continue;
+    const four = [...must, ...free.slice(0, need - k), ...busy.slice(0, k)];
+    const split = rankSplits(scoreSplits(four, history), rng)[0];
+    const nBusy = four.filter((p) => p.busy).length;
+    const score = split.diff + 2 * (split.partnerRepeats + split.opponentRepeats) + nBusy;
+    if (!best || score < best.score || (score === best.score && nBusy < best.busy)) best = { split, score, busy: nBusy };
+  }
+  return best!.split;
 }

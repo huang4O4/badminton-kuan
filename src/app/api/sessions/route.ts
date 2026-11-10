@@ -1,6 +1,7 @@
 import { apiUser, assertSameOrigin, handleApiError, HttpError } from "@/lib/auth";
 import { audit, db } from "@/lib/db";
 import { parseCourtNumbers } from "@/lib/courts";
+import { parseLevels } from "@/lib/levels";
 import { newShareCode } from "@/lib/engine";
 
 export async function POST(req: Request) {
@@ -13,6 +14,8 @@ export async function POST(req: Request) {
     const nums = parseCourtNumbers(b.court_numbers ?? [1, 2, 3]);
     if (!nums.ok) throw new HttpError(400, nums.error);
     const courts = nums.numbers.length;
+    const levels = parseLevels(b.levels); // ระดับมือ: set once here, never edited afterwards
+    if (!levels.ok) throw new HttpError(400, levels.error);
     const total = Number(b.total_price ?? 0);
     if (!(total >= 0 && total < 1_000_000)) throw new HttpError(400, "ราคาไม่ถูกต้อง");
     const { count } = await db().from("sessions").select("id", { count: "exact", head: true }).eq("organizer_id", user.id);
@@ -28,6 +31,7 @@ export async function POST(req: Request) {
         location: b.location ? String(b.location).slice(0, 120) : null,
         courts,
         court_numbers: nums.numbers,
+        levels: levels.levels,
         total_price: total,
         share_code: newShareCode(),
       })

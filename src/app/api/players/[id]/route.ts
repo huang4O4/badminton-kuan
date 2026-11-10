@@ -1,6 +1,5 @@
 import { apiUser, assertSameOrigin, handleApiError, HttpError } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { isLevel } from "@/lib/levels";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -11,10 +10,6 @@ export async function PATCH(req: Request, { params }: Ctx) {
     const { id } = await params;
     const b = await req.json();
     const patch: Record<string, string> = {};
-    if (b.level !== undefined) {
-      if (!isLevel(b.level)) throw new HttpError(400, "ระดับไม่ถูกต้อง");
-      patch.level = b.level;
-    }
     if (b.nickname !== undefined) {
       const n = String(b.nickname).trim().slice(0, 40);
       if (!n) throw new HttpError(400, "กรุณาใส่ชื่อ");

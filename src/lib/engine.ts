@@ -1,10 +1,10 @@
 import "server-only";
 import { db } from "./db";
 import { HttpError, type Organizer } from "./auth";
-import { isLevel, type Level } from "./levels";
-import { bestSplit, buildHistory, nextAutoFour, perPersonCost, sortQueue, type PastMatch, type QueuePlayer } from "./pairing";
+import { isSessionLevel, levelPoints, sessionLevels } from "./levels";
+import { bestSplit, buildHistory, perPersonCost, pickFromEveryone, type PastMatch, type QueuePlayer } from "./pairing";
 import { requeueAtStart } from "./queue-reset";
-import { busyInMatch, canReserve, liveCourtOf } from "./reservations";
+import { busyInMatch, canReserve, inNotStarted, liveCourtOf, startedCourtOf, type LiveRow } from "./reservations";
 import { courtNumbers, labelOf, parseCourtNumbers } from "./courts";
 import { computeRanking, countsForRank } from "./ranking";
 import { reopenError } from "./reopen";
@@ -13,7 +13,7 @@ import { canEndMatch, SHARE_CODE_RE, type LineProfile } from "./player-flow";
 import { moveTeam, pickNext, queuedIds, teamIsReady, type QueueTeam } from "./team-queue";
 import type { CourtView, FinishedGame, QueueTeamView, RankEntry, SessionInfo, SessionPlayerView, SessionState, Viewer } from "./types";
 
-const SESSION_COLS = "id,organizer_id,name,play_date,start_time,end_time,location,courts,court_numbers,total_price,share_code,status,auto_start,rank_reset_at,updated_at";
+const SESSION_COLS = "id,organizer_id,name,play_date,start_time,end_time,location,courts,court_numbers,total_price,share_code,status,auto_start,rank_reset_at,levels,updated_at";
 
 type Row = Record<string, unknown>;
 
@@ -29,20 +29,28 @@ export async function getOwnedSession(user: Organizer, sessionId: string) {
   return s;
 }
 
+async function loadLevels(sessionId: string): Promise<string[]> {
+  const s = check(await db().from("sessions").select("levels").eq("id", sessionId).maybeSingle()) as Row | null;
+  return sessionLevels(s?.levels);
+}
+
 async function loadPlayers(sessionId: string): Promise<SessionPlayerView[]> {
-  const rows = check(
-    await db()
+  const [res, levels] = await Promise.all([
+    db()
       .from("session_players")
       .select("id,player_id,level,status,games_played,queued_at,players(nickname,picture_url)")
       .eq("session_id", sessionId)
       .order("created_at"),
-  ) as Row[];
+    loadLevels(sessionId),
+  ]);
+  const rows = check(res) as Row[];
   return rows.map((r) => ({
     id: r.id as string,
     playerId: r.player_id as string,
     nickname: ((r.players as Row | null)?.nickname as string) ?? "?",
     pictureUrl: ((r.players as Row | null)?.picture_url as string | null) ?? null,
-    level: r.level as Level,
+    level: (r.level as string | null) ?? null,
+    points: levelPoints(levels, r.level as string | null),
     status: r.status as SessionPlayerView["status"],
     gamesPlayed: r.games_played as number,
     queuedAt: r.queued_at as string,
@@ -85,21 +93,24 @@ async function dropReservation(sessionId: string, playerId: string) {
   }
 }
 
+/** Who played with/against whom: finished games plus games being played now (so the next team mixes courts). */
 async function loadHistory(sessionId: string): Promise<PastMatch[]> {
   const rows = check(
-    await db().from("matches").select("match_players(player_id,team)").eq("session_id", sessionId).eq("status", "finished"),
-  ) as { match_players: { player_id: string; team: string }[] }[];
-  return rows.map((m) => ({
+    await db().from("matches").select("status,started,match_players(player_id,team)").eq("session_id", sessionId).in("status", ["finished", "playing"]),
+  ) as { status: string; started: boolean; match_players: { player_id: string; team: string }[] }[];
+  return rows.filter((m) => m.status === "finished" || m.started !== false).map((m) => ({
     teamA: m.match_players.filter((x) => x.team === "A").map((x) => x.player_id),
     teamB: m.match_players.filter((x) => x.team === "B").map((x) => x.player_id),
   }));
 }
 
-const toQueue = (p: SessionPlayerView): QueuePlayer & { spId: string } => ({
+/** Pairing view of a player. With `live`: busy = in a started game and not yet on a รอเริ่ม court (may join the next team). */
+const toQueue = (p: SessionPlayerView, live: LiveRow[] = []): QueuePlayer & { spId: string } => ({
   spId: p.id,
   playerId: p.playerId,
-  level: p.level,
+  points: p.points,
   status: p.status,
+  busy: p.status === "playing" && startedCourtOf(live).has(p.playerId) && !inNotStarted(live).has(p.playerId),
   gamesPlayed: p.gamesPlayed,
   queuedAt: new Date(p.queuedAt).getTime(),
 });
@@ -144,9 +155,15 @@ export async function buildState(sessionRow: Row): Promise<SessionState> {
         : null,
     });
   }
-  const queueOrder = sortQueue(players.map(toQueue)).map((q) => byPid.get(q.playerId)!);
-  const pool = players.map(toQueue);
-  const nextAuto = (nextAutoFour(pool, queuedIds(teamRows)) ?? []).map((q) => q.playerId);
+  const queueOrder = players
+    .filter((p) => p.status === "waiting")
+    .map((p) => toQueue(p))
+    .sort((a, b) => a.gamesPlayed - b.gamesPlayed || a.queuedAt - b.queuedAt || a.playerId.localeCompare(b.playerId))
+    .map((q) => byPid.get(q.playerId)!);
+  const pool = players.map((p) => toQueue(p, live));
+  const played = [...finished, ...live.filter((m) => m.started !== false)].map((m) => ({ teamA: m.match_players.filter((x) => x.team === "A").map((x) => x.player_id), teamB: m.match_players.filter((x) => x.team === "B").map((x) => x.player_id) }));
+  const next = pickFromEveryone(pool, queuedIds(teamRows), buildHistory(played), () => 0.5);
+  const nextAuto = next ? [...next.teamA, ...next.teamB] : [];
   const teams: QueueTeamView[] = teamRows.map((t, i) => {
     const ids = [...t.teamA, ...t.teamB];
     return {
@@ -180,6 +197,7 @@ export async function buildState(sessionRow: Row): Promise<SessionState> {
     status: sessionRow.status as SessionInfo["status"],
     auto_start: sessionRow.auto_start === true,
     rank_reset_at: resetAt,
+    levels: sessionLevels(sessionRow.levels),
     updated_at: sessionRow.updated_at as string,
   };
   return {
@@ -219,8 +237,9 @@ function assertId(id: string) {
 /**
  * Put the next team on empty courts (all of them, or only `only`).
  * The first waiting team ("ทีมถัดไป") whose members are all free goes first; teams with someone still on court are
- * skipped for now and keep their place. With no ready team, the next balanced 4 come from people not in any team.
- * The team enters as รอเริ่ม, or straight into play when auto_start is on.
+ * skipped for now and keep their place. With no ready team, the next balanced 4 come from everyone not in any team,
+ * including players still in a started game on another court (so courts mix); such a team enters as รอเริ่ม and ▶
+ * waits for them. Otherwise the team enters as รอเริ่ม, or straight into play when auto_start is on.
  * Each claim goes through the claim_queue_team RPC, which locks the session, refuses if the court is taken or any of
  * the 4 stopped waiting, and takes the team out of the queue. On a refusal, re-read and pick again.
  * Returns the courts that got a team.
@@ -237,7 +256,7 @@ export async function fillCourts(sessionId: string, only?: number[]): Promise<nu
     ]);
     const s = check(sRes) as Row;
     if (s.status !== "live") return filled;
-    const pool = players.map(toQueue);
+    const pool = players.map((p) => toQueue(p, live));
     const busy = new Set(live.map((m) => m.court_no));
     let teams = teamsNow;
     const hist = buildHistory(history);
@@ -256,7 +275,7 @@ export async function fillCourts(sessionId: string, only?: number[]): Promise<nu
         break;
       }
       filled.push(court);
-      for (const pid of ids) pool.find((x) => x.playerId === pid)!.status = "playing";
+      for (const pid of ids) Object.assign(pool.find((x) => x.playerId === pid)!, { status: "playing", busy: false });
       teams = teams
         .filter((t) => t.id !== teamId)
         .map((t) => ({ ...t, teamA: t.teamA.filter((x) => !ids.includes(x)), teamB: t.teamB.filter((x) => !ids.includes(x)) }))
@@ -290,8 +309,19 @@ export async function endMatch(sessionId: string, matchId: string, winner: unkno
   const m = check(await db().from("matches").select("court_no").eq("id", matchId).eq("session_id", sessionId).maybeSingle()) as Row | null;
   if (!m) throw new HttpError(404, "ไม่พบเกมนี้");
   const ended = check(await db().rpc("finish_game_won", { p_session: sessionId, p_match: matchId, p_winner: w })) as boolean;
-  if (ended) await fillCourts(sessionId, [m.court_no as number]);
+  if (ended) {
+    await startUnblocked(sessionId);
+    await fillCourts(sessionId, [m.court_no as number]);
+  }
   return ended;
+}
+
+/** เริ่มเกมอัตโนมัติ on: a รอเริ่ม court that was waiting for players on another court starts once they are all free. */
+async function startUnblocked(sessionId: string) {
+  const s = check(await db().from("sessions").select("auto_start").eq("id", sessionId).single()) as Row;
+  if (s.auto_start !== true) return;
+  const live = await loadLiveMatches(sessionId);
+  for (const m of live) if (m.started === false && busyInMatch(live, m.id).length === 0) await db().rpc("start_game", { p_session: sessionId, p_match: m.id });
 }
 
 /** แก้ผู้ชนะ (organizer only, checked by the route): change the winner of a finished game. */
@@ -365,8 +395,9 @@ export async function saveTeam(sessionId: string, teamId: string | null, playerI
   const [players, teams, history, live] = await Promise.all([loadPlayers(sessionId), loadTeams(sessionId), loadHistory(sessionId), loadLiveMatches(sessionId)]);
   const four = ids.map((id) => players.find((p) => p.playerId === id));
   if (four.some((p) => !p || !canReserve(p, live))) throw new HttpError(400, "เลือกได้เฉพาะคนที่รอคิว หรือกำลังเล่นอยู่ (ที่ยังไม่ได้อยู่ในคอร์ทรอเริ่ม)");
+  if (four.some((p) => p!.points === null)) throw new HttpError(400, "มีคนที่ยังไม่มีระดับ ตั้งระดับก่อน");
   if (teams.some((t) => t.id !== teamId && [...t.teamA, ...t.teamB].some((x) => ids.includes(x)))) throw new HttpError(400, "มีคนที่อยู่ในทีมรออื่นแล้ว");
-  const split = bestSplit(four.map((p) => ({ playerId: p!.playerId, level: p!.level })), buildHistory(history));
+  const split = bestSplit(four.map((p) => ({ playerId: p!.playerId, points: p!.points })), buildHistory(history));
   const ok = check(await db().rpc("set_queue_team", { p_session: sessionId, p_team: teamId, p_team_a: split.teamA, p_team_b: split.teamB })) as string | null;
   if (!ok) throw new HttpError(409, BUSY);
   await autoFill(sessionId);
@@ -429,7 +460,7 @@ export async function setResting(sessionId: string, spId: string, resting: boole
     // on a court still รอเริ่ม: hand the slot to the next free ready player, or cancel that game when nobody is free
     const [live, teams] = await Promise.all([loadLiveMatches(sessionId), loadTeams(sessionId)]);
     const games = live.map((m) => ({ id: m.id, courtNo: m.court_no, started: m.started !== false, playerIds: m.match_players.map((x) => x.player_id) }));
-    const plan = restPlan(p.playerId, games, players.map(toQueue), queuedIds(teams));
+    const plan = restPlan(p.playerId, games, players.map((x) => toQueue(x)), queuedIds(teams));
     if (plan.kind === "reject") throw new HttpError(400, "ผู้เล่นกำลังเล่นอยู่ รอจบเกมก่อน");
     if (plan.kind === "swap") await swapPlayer(sessionId, plan.matchId, p.playerId, plan.inPlayerId);
     if (plan.kind === "cancel") await finishMatch(sessionId, plan.matchId, "cancelled");
@@ -443,12 +474,13 @@ export async function setResting(sessionId: string, spId: string, resting: boole
   }
 }
 
-export async function setLevel(user: Organizer, sessionId: string, spId: string, level: string) {
-  if (!isLevel(level)) throw new HttpError(400, "ระดับไม่ถูกต้อง");
+/** เปลี่ยนระดับ: this ก๊วน only (session_players), from this ก๊วน's level list. */
+export async function setLevel(sessionId: string, spId: string, level: string) {
+  if (!isSessionLevel(await loadLevels(sessionId), level)) throw new HttpError(400, "ระดับไม่ถูกต้อง");
   const p = (await loadPlayers(sessionId)).find((x) => x.id === spId);
   if (!p) throw new HttpError(404, "ไม่พบผู้เล่น");
   await setSP(spId, { level });
-  await db().from("players").update({ level }).eq("id", p.playerId).eq("organizer_id", user.id);
+  await autoFill(sessionId);
 }
 
 export async function removeFromSession(sessionId: string, spId: string) {
@@ -469,27 +501,36 @@ export async function rejoin(sessionId: string, spId: string) {
 }
 
 /** Add saved players (by id) and/or a brand-new player to the session. */
+/**
+ * Add saved players (by id) and/or a brand-new player to the session. Levels are per ก๊วน: the typed-in player gets
+ * the level picked here; a saved player gets the level they picked when registering for THIS ก๊วน, else none.
+ */
 export async function addToSession(user: Organizer, sessionId: string, input: { playerIds?: string[]; nickname?: string; level?: string }) {
   const ids = [...(input.playerIds ?? [])];
+  const levels = await loadLevels(sessionId);
+  const picked = new Map<string, string>();
   if (input.nickname) {
     const nickname = input.nickname.trim().slice(0, 40);
     if (!nickname) throw new HttpError(400, "กรุณาใส่ชื่อ");
-    if (!isLevel(input.level)) throw new HttpError(400, "กรุณาเลือกระดับ");
+    if (!isSessionLevel(levels, input.level)) throw new HttpError(400, "กรุณาเลือกระดับ");
     const existing = check(await db().from("players").select("id").eq("organizer_id", user.id).eq("nickname", nickname).maybeSingle()) as Row | null;
-    if (existing) {
-      await db().from("players").update({ level: input.level }).eq("id", existing.id as string);
-      ids.push(existing.id as string);
-    } else {
-      const ins = check(await db().from("players").insert({ organizer_id: user.id, nickname, level: input.level }).select("id").single()) as Row;
-      ids.push(ins.id as string);
-    }
+    const id = existing ? (existing.id as string) : ((check(await db().from("players").insert({ organizer_id: user.id, nickname }).select("id").single()) as Row).id as string);
+    ids.push(id);
+    picked.set(id, input.level);
   }
   if (!ids.length) return;
-  const saved = check(await db().from("players").select("id,level").eq("organizer_id", user.id).in("id", ids)) as Row[];
+  const saved = check(await db().from("players").select("id,level,level_session_id").eq("organizer_id", user.id).in("id", ids)) as Row[];
   const already = new Set((await loadPlayers(sessionId)).map((p) => p.playerId));
-  const rows = saved.filter((p) => !already.has(p.id as string)).map((p) => ({ session_id: sessionId, player_id: p.id, level: p.level, status: NEW_PLAYER_STATUS }));
+  const rows = saved
+    .filter((p) => !already.has(p.id as string))
+    .map((p) => ({ session_id: sessionId, player_id: p.id, level: picked.get(p.id as string) ?? registeredLevel(p, sessionId, levels), status: NEW_PLAYER_STATUS }));
   if (rows.length) check(await db().from("session_players").insert(rows));
   await autoFill(sessionId);
+}
+
+/** The level a player picked when registering on this ก๊วน's share page (null for any other ก๊วน). */
+function registeredLevel(p: Row, sessionId: string, levels: string[]): string | null {
+  return p.level_session_id === sessionId && isSessionLevel(levels, p.level) ? (p.level as string) : null;
 }
 
 export async function startSession(sessionId: string) {
@@ -576,33 +617,37 @@ export async function stateByShareCode(code: string) {
 export async function viewerFor(code: string, account: LineProfile | null, organizer: Organizer | null): Promise<Viewer> {
   const none: Viewer = { account: account && { name: account.name, picture: account.picture }, player: null, isOrganizer: false };
   if (!SHARE_CODE_RE.test(code)) return none;
-  const s = check(await db().from("sessions").select("id,organizer_id").eq("share_code", code).maybeSingle()) as Row | null;
+  const s = check(await db().from("sessions").select("id,organizer_id,levels").eq("share_code", code).maybeSingle()) as Row | null;
   if (!s) return none;
   const isOrganizer = !!organizer && (organizer.id === s.organizer_id || organizer.role === "super_admin");
   if (!account) return { ...none, isOrganizer };
   const p = check(
-    await db().from("players").select("id,nickname,level").eq("organizer_id", s.organizer_id as string).eq("line_user_id", account.lineId).maybeSingle(),
+    await db().from("players").select("id,nickname,level,level_session_id").eq("organizer_id", s.organizer_id as string).eq("line_user_id", account.lineId).maybeSingle(),
   ) as Row | null;
-  return { ...none, isOrganizer, player: p ? { playerId: p.id as string, nickname: p.nickname as string, level: p.level as Level } : null };
+  if (!p) return { ...none, isOrganizer };
+  const sp = check(await db().from("session_players").select("level").eq("session_id", s.id as string).eq("player_id", p.id as string).maybeSingle()) as Row | null;
+  const level = sp ? ((sp.level as string | null) ?? null) : registeredLevel(p, s.id as string, sessionLevels(s.levels));
+  return { ...none, isOrganizer, player: { playerId: p.id as string, nickname: p.nickname as string, level } };
 }
 
 /**
- * ลงทะเบียนเล่นก๊วนนี้: put this LINE account in the session organizer's roster (players) with its nickname and level.
+ * ลงทะเบียนเล่นก๊วนนี้: put this LINE account in the session organizer's roster (players) with its nickname, and remember
+ * the level picked from THIS ก๊วน's list (applied when the organizer adds them to this ก๊วน).
  * Roster only: the organizer adds them to the queue. Registering again in the same roster is a no-op.
  */
 export async function registerPlayer(code: string, account: LineProfile, input: { nickname?: unknown; level?: unknown }) {
   if (!SHARE_CODE_RE.test(code)) throw new HttpError(404, "ไม่พบก๊วน");
   const nickname = String(input.nickname ?? "").trim().slice(0, 40);
   if (!nickname) throw new HttpError(400, "กรุณาใส่ชื่อเล่น");
-  if (!isLevel(input.level)) throw new HttpError(400, "กรุณาเลือกระดับ");
-  const s = check(await db().from("sessions").select("organizer_id").eq("share_code", code).maybeSingle()) as Row | null;
+  const s = check(await db().from("sessions").select("id,organizer_id,levels").eq("share_code", code).maybeSingle()) as Row | null;
   if (!s) throw new HttpError(404, "ไม่พบก๊วน");
+  if (!isSessionLevel(sessionLevels(s.levels), input.level)) throw new HttpError(400, "กรุณาเลือกระดับ");
   const org = s.organizer_id as string;
   const mine = check(await db().from("players").select("id").eq("organizer_id", org).eq("line_user_id", account.lineId).maybeSingle()) as Row | null;
   if (mine) return;
   const taken = check(await db().from("players").select("id").eq("organizer_id", org).eq("nickname", nickname).maybeSingle()) as Row | null;
   if (taken) throw new HttpError(400, "ชื่อเล่นนี้มีในก๊วนแล้ว ลองชื่ออื่น");
-  check(await db().from("players").insert({ organizer_id: org, nickname, level: input.level, line_user_id: account.lineId, line_name: account.name, picture_url: account.picture }));
+  check(await db().from("players").insert({ organizer_id: org, nickname, level: input.level, level_session_id: s.id, line_user_id: account.lineId, line_name: account.name, picture_url: account.picture }));
 }
 
 export interface ProfileGang {

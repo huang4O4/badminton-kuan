@@ -60,7 +60,7 @@ async function ProfileContent({ searchParams }: P) {
           <div className="who">
             <div className="nm">{name}</div>
             <div className="mut">จาก LINE{viewer?.player ? " · ลงทะเบียนในก๊วนนี้แล้ว" : ""}</div>
-            {viewer?.player && <div style={{ marginTop: 6 }}><Lv level={viewer.player.level} /></div>}
+            {viewer?.player?.level && <div style={{ marginTop: 6 }}><Lv level={viewer.player.level} /></div>}
           </div>
         </div>
         {gangs.length === 0 && <div className="card"><p className="mut">ยังไม่มีเกมในก๊วนไหน · ผู้จัดจะเพิ่มคุณเข้าคิวหลังลงทะเบียน</p></div>}

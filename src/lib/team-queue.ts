@@ -1,8 +1,9 @@
 /**
  * V3 shared waiting-team queue ("ทีมถัดไป #1, #2 ..."). Teams are not tied to a court: when any court frees up,
  * the first team whose members are all free goes on it (as รอเริ่ม; the organizer presses ▶). A team with someone
- * still on court is skipped for now but keeps its place. With no ready team the next balanced 4 come from the
- * player queue, never taking anyone who is lined up in a team. Pure helpers (no I/O).
+ * still on court is skipped for now but keeps its place. With no ready team the next balanced 4 come from everyone
+ * (waiting players and players still in a started game, see pickFromEveryone), never taking anyone who is lined up in a
+ * team; a group with someone still playing goes on as รอเริ่ม and waits for them. Pure helpers (no I/O).
  */
 import { pickForCourt, type History, type QueuePlayer, type Split } from "./pairing";
 
@@ -26,7 +27,7 @@ export function teamIsReady<T extends QueuePlayer>(team: QueueTeam, players: T[]
 
 /**
  * Who goes on the next free court: the first ready team (an incomplete one is topped up from the free queue),
- * else the next balanced 4 from people not in any team. null when nobody can go.
+ * else the next balanced 4 from everyone not in any team (may include players still on another court). null when nobody can go.
  */
 export function pickNext<T extends QueuePlayer>(
   players: T[],

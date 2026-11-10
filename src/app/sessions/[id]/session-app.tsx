@@ -7,15 +7,14 @@ import { ConfirmEnd, CourtCard, GamesCard, QueueCard, TeamQueueCard, teamPoints 
 import { LevelPicker } from "@/components/level-picker";
 import { CourtNumbersEditor, courtNumbersValid } from "@/components/court-numbers";
 import { RankTab, Tabs, type Tab } from "@/components/rank";
-import { BottomNav, Lv, thaiDate, timeRange } from "@/components/ui";
+import { BottomNav, LevelsProvider, Lv, thaiDate, timeRange } from "@/components/ui";
 import { api, bangkokToday } from "@/lib/client";
-import { notReadyLabel } from "@/lib/ready";
+import { notReadyLabel, onCourtLabel } from "@/lib/ready";
 import { reopenError } from "@/lib/reopen";
 import { busyHint, reservableGroups } from "@/lib/reservations";
-import { LEVEL_LABEL, LEVEL_POINTS, LEVELS, type Level } from "@/lib/levels";
 import type { QueueTeamView, SessionPlayerView, SessionState } from "@/lib/types";
 
-type Saved = { id: string; nickname: string; level: Level };
+type Saved = { id: string; nickname: string };
 const nameOf = (st: { players: SessionPlayerView[] }, id: string) => st.players.find((p) => p.playerId === id)?.nickname ?? "?";
 
 export default function SessionApp({ initial }: { initial: SessionState }) {
@@ -79,7 +78,7 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
   const active = st.players.filter((p) => p.status !== "left");
 
   return (
-    <>
+    <LevelsProvider levels={s.levels}>
       <div className="top" style={{ paddingBottom: 14 }}>
         <div className="row">
           <div style={{ minWidth: 0 }}>
@@ -209,12 +208,13 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
       {lvEdit && (
         <LevelSheet
           p={lvEdit}
+          levels={s.levels}
           busy={busy}
           close={() => setLvEdit(null)}
           onSave={async (level) => {
             if (await act({ type: "level", spId: lvEdit.id, level })) {
               setLvEdit(null);
-              flash(`✓ ${lvEdit.nickname} → ${LEVEL_LABEL[level]}`);
+              flash(`✓ ${lvEdit.nickname} → ${level}`);
             }
           }}
         />
@@ -245,7 +245,7 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
       )}
       {toast && <div className="toast">{toast}</div>}
       <BottomNav active="live" liveHref={`/sessions/${sid}`} />
-    </>
+    </LevelsProvider>
   );
 }
 
@@ -262,9 +262,9 @@ function Sheet({ title, close, children }: { title: string; close: () => void; c
   );
 }
 
-/** เปลี่ยนระดับ: pick one of the 4 levels, then save. */
-function LevelSheet({ p, busy, onSave, close }: { p: SessionPlayerView; busy: boolean; onSave: (l: Level) => void; close: () => void }) {
-  const [lv, setLv] = useState<Level>(p.level);
+/** เปลี่ยนระดับ: pick one level from this ก๊วน's list, then save. */
+function LevelSheet({ p, levels, busy, onSave, close }: { p: SessionPlayerView; levels: string[]; busy: boolean; onSave: (l: string) => void; close: () => void }) {
+  const [lv, setLv] = useState<string | null>(p.level);
   return (
     <div className="sheet-bg" onClick={close}>
       <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
@@ -273,18 +273,12 @@ function LevelSheet({ p, busy, onSave, close }: { p: SessionPlayerView; busy: bo
         <p className="sheet-sub">ใช้ตอนจัดคู่ · ไม่กระทบสถิติแรงค์</p>
         <div className="edit-who">
           <Lv level={p.level} />
-          <div><div className="nm">{p.nickname}</div><div className="mut">ระดับปัจจุบัน · {LEVEL_LABEL[p.level]} ({LEVEL_POINTS[p.level]})</div></div>
+          <div><div className="nm">{p.nickname}</div><div className="mut">{p.level ? `ระดับปัจจุบัน · ${p.level} (${p.points})` : "ยังไม่มีระดับ · ยังไม่ถูกจัดลงคอร์ท"}</div></div>
         </div>
         <label className="f" style={{ marginTop: 0 }}>เลือกระดับใหม่</label>
-        <div className="row" style={{ gap: 6, margin: "10px 0" }}>
-          {LEVELS.map((l) => (
-            <button type="button" key={l} className={`chip ${lv === l ? `on-${l}` : `c-${l}`}`} onClick={() => setLv(l)}>
-              <span>{LEVEL_LABEL[l]}<br /><small>ระดับ {LEVEL_POINTS[l]}</small></span>
-            </button>
-          ))}
-        </div>
-        <p className="mut" style={{ margin: "8px 0 14px" }}>มือใหม่ → เก่งสุด · ตอนนี้เลือก <b style={{ color: "var(--ink)" }}>{LEVEL_LABEL[lv]}</b></p>
-        <button className="btn" style={{ marginBottom: 8 }} disabled={busy || lv === p.level} onClick={() => onSave(lv)}>✓ บันทึก · {LEVEL_LABEL[lv]}</button>
+        <div style={{ margin: "10px 0" }}><LevelPicker levels={levels} value={lv} onChange={setLv} legend={false} /></div>
+        <p className="mut" style={{ margin: "8px 0 14px" }}>มือใหม่ → เก่งสุด{lv && <> · ตอนนี้เลือก <b style={{ color: "var(--ink)" }}>{lv}</b></>}</p>
+        <button className="btn" style={{ marginBottom: 8 }} disabled={busy || !lv || lv === p.level} onClick={() => lv && onSave(lv)}>✓ บันทึก{lv ? ` · ${lv}` : ""}</button>
         <button className="btn ghost" onClick={close}>ยกเลิก</button>
       </div>
     </div>
@@ -293,7 +287,7 @@ function LevelSheet({ p, busy, onSave, close }: { p: SessionPlayerView; busy: bo
 
 function Setup({ st, act, busy, openSaved, onLevel, embedded }: { st: SessionState; act: Act; busy: boolean; openSaved: () => void; onLevel: (p: SessionPlayerView) => void; embedded?: boolean }) {
   const [name, setName] = useState("");
-  const [level, setLevel] = useState<Level | null>(null);
+  const [level, setLevel] = useState<string | null>(null);
   async function add() {
     if (!name.trim() || !level) return;
     if (await act({ type: "add", nickname: name, level })) {
@@ -308,7 +302,7 @@ function Setup({ st, act, busy, openSaved, onLevel, embedded }: { st: SessionSta
       <div className="card">
         <b>เพิ่มผู้เล่น</b>
         <input className="inp" placeholder="ชื่อเล่น เช่น บอล" style={{ margin: "10px 0" }} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
-        <LevelPicker value={level} onChange={setLevel} />
+        <LevelPicker levels={st.session.levels} value={level} onChange={setLevel} />
         <button className="btn sm" style={{ marginTop: 10 }} disabled={busy || !name.trim() || !level} onClick={add}>＋ เพิ่ม</button>
       </div>
       <div className="card">
@@ -327,7 +321,7 @@ function Setup({ st, act, busy, openSaved, onLevel, embedded }: { st: SessionSta
                 <span className="d" />{p.status === "waiting" ? "พร้อม" : notReadyLabel(p.gamesPlayed)}
               </button>
             ) : (
-              <span className="mut">{p.status === "playing" ? "กำลังเล่น" : "กลับแล้ว"}</span>
+              p.status === "playing" && onCourtLabel(st.courts, p.playerId) === "รอเริ่ม" ? <span className="st-wait">รอเริ่ม</span> : <span className="mut">{p.status === "playing" ? "กำลังเล่น" : "กลับแล้ว"}</span>
             )}
             {p.status === "left" ? (
               <button className="pill" disabled={busy} onClick={() => act({ type: "rejoin", spId: p.id })}>กลับมา</button>
@@ -371,7 +365,7 @@ function SavedSheet({ st, act, close }: { st: SessionState; act: Act; close: () 
       {avail.map((p) => (
         <label className="q" key={p.id} style={{ cursor: "pointer" }}>
           <input type="checkbox" checked={pick.has(p.id)} onChange={() => toggle(p.id)} style={{ width: 20, height: 20 }} />
-          <Lv level={p.level} /><span style={{ flex: 1 }}>{p.nickname}</span>
+          <span style={{ flex: 1 }}>{p.nickname}</span>
         </label>
       ))}
       <button className="btn" style={{ marginTop: 12 }} disabled={!pick.size} onClick={async () => (await act({ type: "add", playerIds: [...pick] })) && close()}>
@@ -443,7 +437,8 @@ function EditSheet({ st, matchId, out, act, close }: { st: SessionState; matchId
   const mate = mine.find((p) => p.playerId !== out.playerId);
   const candidates = [...st.queue, ...st.resting];
   const go = async (inPlayerId: string) => (await act({ type: "swap", matchId, outPlayerId: out.playerId, inPlayerId })) && close();
-  const myPts = teamPoints(mine) - LEVEL_POINTS[out.level];
+  const pt = (p: SessionPlayerView | undefined) => p?.points ?? 0;
+  const myPts = teamPoints(mine) - pt(out);
   const otherPts = teamPoints(other);
   return (
     <div className="sheet-bg" onClick={close}>
@@ -460,7 +455,7 @@ function EditSheet({ st, matchId, out, act, close }: { st: SessionState; matchId
             {other.map((p) => (
               <button className="q pick" key={p.playerId} onClick={() => go(p.playerId)}>
                 <Lv level={p.level} /><span style={{ flex: 1 }}>{p.nickname}</span>
-                <span className="mut">{mate?.nickname} + {p.nickname} = {(mate ? LEVEL_POINTS[mate.level] : 0) + LEVEL_POINTS[p.level]} · อีกทีม {otherPts - LEVEL_POINTS[p.level] + LEVEL_POINTS[out.level]}</span>
+                <span className="mut">{mate?.nickname} + {p.nickname} = {pt(mate) + pt(p)} · อีกทีม {otherPts - pt(p) + pt(out)}</span>
                 <span className="pill">เลือก</span>
               </button>
             ))}
@@ -478,7 +473,7 @@ function EditSheet({ st, matchId, out, act, close }: { st: SessionState; matchId
                   {p.nickname}
                   <span className="mut" style={{ display: "block" }}>
                     {p.status === "resting" ? "😴 พัก · " : p.queuedTeam ? `📌 ทีมถัดไป #${st.teams.find((t) => t.id === p.queuedTeam)?.no ?? "?"} · ` : ""}
-                    ทีม {inA ? "A" : "B"} = {myPts + LEVEL_POINTS[p.level]} แต้ม · อีกทีม {otherPts}
+                    ทีม {inA ? "A" : "B"} = {myPts + pt(p)} แต้ม · อีกทีม {otherPts}
                   </span>
                 </span>
                 <span className="pill">เลือก</span>

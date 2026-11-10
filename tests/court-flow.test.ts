@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { buildHistory, nextAutoFour, pickForCourt, type QueuePlayer } from "../src/lib/pairing";
 import { nextUpText } from "../src/lib/next-up";
-import type { Level } from "../src/lib/levels";
+type Level = "BG" | "N" | "S" | "P";
+const PTS: Record<Level, number> = { BG: 1, N: 2, S: 3, P: 4 };
 import type { CourtView, QueueTeamView, SessionPlayerView } from "../src/lib/types";
 
-const p = (id: string, level: Level, gamesPlayed = 0, queuedAt = 0, status: QueuePlayer["status"] = "waiting"): QueuePlayer => ({ playerId: id, level, gamesPlayed, queuedAt, status });
+const p = (id: string, level: Level, gamesPlayed = 0, queuedAt = 0, status: QueuePlayer["status"] = "waiting"): QueuePlayer => ({ playerId: id, points: PTS[level], gamesPlayed, queuedAt, status });
 const none = buildHistory([]);
 const rng = () => 0.5;
 const ids = (s: { teamA: string[]; teamB: string[] }) => [...s.teamA, ...s.teamB].sort();
@@ -62,7 +63,7 @@ describe("waiting teams (ทีมรอ) per court", () => {
 });
 
 describe("confirm text: who comes in next", () => {
-  const sp = (id: string, nickname: string): SessionPlayerView => ({ id: `sp-${id}`, playerId: id, nickname, pictureUrl: null, level: "N", status: "waiting", gamesPlayed: 0, queuedAt: "2026-11-04T10:00:00Z", queuedTeam: null });
+  const sp = (id: string, nickname: string): SessionPlayerView => ({ id: `sp-${id}`, playerId: id, nickname, pictureUrl: null, level: "ไก่โอ๊ค", points: 2, status: "waiting", gamesPlayed: 0, queuedAt: "2026-11-04T10:00:00Z", queuedTeam: null });
   const players = [sp("a", "เมย์"), sp("b", "แบงค์"), sp("c", "ปุ้ย"), sp("d", "โอ๊ต")];
   const court: CourtView = { courtNo: 3, label: 3, match: null };
   const team = (over: Partial<QueueTeamView>): QueueTeamView => ({ id: "t1", no: 1, teamA: [players[0], players[1]], teamB: [players[2]], busy: [], ready: true, ...over });

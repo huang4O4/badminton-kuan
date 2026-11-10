@@ -62,3 +62,12 @@ export function restPlan<T extends QueuePlayer>(playerId: string, games: LiveGam
   const next = sortQueue(players).find((p) => !inWaitingTeam.has(p.playerId) && !onCourt.has(p.playerId));
   return next ? { kind: "swap", matchId: pending.id, inPlayerId: next.playerId } : { kind: "cancel", matchId: pending.id, courtNo: pending.courtNo };
 }
+
+/**
+ * Roster label for a player whose status is "playing" (placed on a court): กำลังเล่น only when they are in a game
+ * that has started; รอเริ่ม when they are only on a court still waiting to start. Display only.
+ */
+export function onCourtLabel(courts: { match: null | { started: boolean; teamA: { playerId: string }[]; teamB: { playerId: string }[] } }[], playerId: string): "กำลังเล่น" | "รอเริ่ม" {
+  const mine = courts.filter((c) => c.match && [...c.match.teamA, ...c.match.teamB].some((p) => p.playerId === playerId));
+  return mine.length && mine.every((c) => !c.match!.started) ? "รอเริ่ม" : "กำลังเล่น";
+}

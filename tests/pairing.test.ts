@@ -9,11 +9,12 @@ import {
   sortQueue,
   type QueuePlayer,
 } from "../src/lib/pairing";
-import type { Level } from "../src/lib/levels";
+type Level = "BG" | "N" | "S" | "P";
+const PTS: Record<Level, number> = { BG: 1, N: 2, S: 3, P: 4 };
 
 const p = (id: string, level: Level, gamesPlayed = 0, queuedAt = 0, status: QueuePlayer["status"] = "waiting"): QueuePlayer => ({
   playerId: id,
-  level,
+  points: PTS[level],
   gamesPlayed,
   queuedAt,
   status,
