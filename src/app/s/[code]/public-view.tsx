@@ -182,7 +182,7 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
           done={(v) => {
             setViewer(v);
             setRegistering(false);
-            setToast("ลงทะเบียนแล้ว · ผู้จัดจะเพิ่มคุณเข้าคิว");
+            setToast(s.status === "ended" ? "ลงทะเบียนแล้ว" : "ลงทะเบียนแล้ว · มาถึงสนามกดพร้อมเล่น");
             setTimeout(() => setToast(""), 2500);
           }}
         />
@@ -197,12 +197,15 @@ function MeBar({ st, name, picture, playerId, code, busy, onReady }: { st: Publi
   const sp = st.players.find((p) => p.playerId === playerId);
   const court = st.courts.find((c) => c.match && [...c.match.teamA, ...c.match.teamB].some((p) => p.playerId === playerId));
   const inSession = !!sp && sp.status !== "left";
+  const removed = sp?.status === "left"; // removed by the organizer: cannot rejoin themselves
   // locked only once a game they're in has started; on a รอเริ่ม court they can still go ไม่พร้อม
   const playing = st.courts.some((c) => c.match?.started && [...c.match.teamA, ...c.match.teamB].some((p) => p.playerId === playerId));
   const ready = sp?.status === "waiting" || (sp?.status === "playing" && !playing);
   const queueNo = st.queue.findIndex((p) => p.playerId === playerId) + 1;
-  const where = !inSession
-    ? "ยังไม่อยู่ในก๊วนนี้ · ผู้จัดเป็นคนเพิ่มเข้าคิว"
+  const where = removed
+    ? "ผู้จัดนำคุณออกจากก๊วนนี้แล้ว · ติดต่อผู้จัดเพื่อกลับเข้าก๊วน"
+    : !inSession
+    ? "ยังไม่อยู่ในก๊วนนี้ · กดพร้อมเล่นเพื่อเข้าก๊วน"
     : court ? `${court.match!.started ? "กำลังเล่น" : "รอเริ่ม"} · คอร์ท ${court.label}`
     : ready ? (queueNo > 0 ? `รอคิว · ลำดับที่ ${queueNo}` : "รอคิว") : "ยังไม่เข้าคิว · ระบบจะไม่จัดคุณลงคอร์ท";
   return (
@@ -214,7 +217,7 @@ function MeBar({ st, name, picture, playerId, code, busy, onReady }: { st: Publi
         </a>
         {inSession && <span className={`stat-pill ${ready || playing ? "ok" : "no"}`}><span className="d" />{playing ? "กำลังเล่น" : ready ? "พร้อม" : "ไม่พร้อม"}</span>}
       </div>
-      {inSession && (
+      {!removed && (
         <>
           <div className="seg" role="group" aria-label="สถานะของฉัน">
             <button type="button" className={!ready && !playing ? "on-no" : ""} disabled={busy || playing} aria-pressed={!ready && !playing} onClick={() => !(!ready && !playing) && onReady(false)}>😴 ไม่พร้อม</button>
@@ -229,7 +232,7 @@ function MeBar({ st, name, picture, playerId, code, busy, onReady }: { st: Publi
   );
 }
 
-/** ลงทะเบียนเล่นก๊วนนี้: LINE avatar, nickname (from the LINE name, editable), level. Roster only. */
+/** ลงทะเบียนเล่นก๊วนนี้: LINE avatar, nickname (from the LINE name, editable), level. Roster + this ก๊วน as ไม่พร้อม. */
 function RegisterSheet({ code, levels, account, close, done }: { code: string; levels: string[]; account: NonNullable<Viewer["account"]>; close: () => void; done: (v: Viewer) => void }) {
   const [nickname, setNickname] = useState((account.name ?? "").slice(0, 40));
   const [level, setLevel] = useState<string | null>(null);

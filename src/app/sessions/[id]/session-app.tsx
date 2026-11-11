@@ -14,7 +14,6 @@ import { reopenError } from "@/lib/reopen";
 import { busyHint, reservableGroups } from "@/lib/reservations";
 import type { QueueTeamView, SessionPlayerView, SessionState } from "@/lib/types";
 
-type Saved = { id: string; nickname: string; picture_url: string | null };
 const nameOf = (st: { players: SessionPlayerView[] }, id: string) => st.players.find((p) => p.playerId === id)?.nickname ?? "?";
 
 export default function SessionApp({ initial }: { initial: SessionState }) {
@@ -23,7 +22,7 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState("");
   const [sheet, setSheet] = useState<
-    null | "saved" | "settings" | "players" | "reopen" | { edit: { matchId: string; out: SessionPlayerView } } | { team: QueueTeamView | null } | { menu: SessionPlayerView }
+    null | "settings" | "players" | "reopen" | { edit: { matchId: string; out: SessionPlayerView } } | { team: QueueTeamView | null } | { menu: SessionPlayerView }
   >(null);
   const [endCourt, setEndCourt] = useState<number | null>(null);
   const [tab, setTab] = useState<Tab>("queue");
@@ -109,7 +108,7 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
           <span className="pill">แก้ไข ✎</span>
         </div>
 
-        {s.status === "scheduled" && <Setup st={st} act={act} busy={busy} openSaved={() => setSheet("saved")} onLevel={setLvEdit} />}
+        {s.status === "scheduled" && <Setup st={st} act={act} busy={busy} onLevel={setLvEdit} />}
 
         {s.status !== "scheduled" && (
           <>
@@ -197,12 +196,11 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
         </>)}
       </div>
 
-      {sheet === "saved" && <SavedSheet st={st} act={act} close={() => setSheet(null)} />}
       {sheet === "settings" && <SettingsSheet st={st} act={act} close={() => setSheet(null)} />}
       {sheet === "reopen" && <ReopenSheet st={st} act={act} close={() => setSheet(null)} />}
       {sheet === "players" && (
         <Sheet close={() => setSheet(null)} title="จัดการผู้เล่น">
-          <Setup st={st} act={act} busy={busy} openSaved={() => setSheet("saved")} onLevel={setLvEdit} embedded />
+          <Setup st={st} act={act} busy={busy} onLevel={setLvEdit} embedded />
         </Sheet>
       )}
       {lvEdit && (
@@ -285,7 +283,7 @@ function LevelSheet({ p, levels, busy, onSave, close }: { p: SessionPlayerView; 
   );
 }
 
-function Setup({ st, act, busy, openSaved, onLevel, embedded }: { st: SessionState; act: Act; busy: boolean; openSaved: () => void; onLevel: (p: SessionPlayerView) => void; embedded?: boolean }) {
+function Setup({ st, act, busy, onLevel, embedded }: { st: SessionState; act: Act; busy: boolean; onLevel: (p: SessionPlayerView) => void; embedded?: boolean }) {
   const [name, setName] = useState("");
   const [level, setLevel] = useState<string | null>(null);
   async function add() {
@@ -309,7 +307,6 @@ function Setup({ st, act, busy, openSaved, onLevel, embedded }: { st: SessionSta
         <div className="row">
           <b>รายชื่อในก๊วน ({st.players.length})</b>
           <span className="mut">พร้อม {ready} · ไม่พร้อม {notReady}</span>
-          <button className="pill" onClick={openSaved}>จากรายชื่อที่บันทึกไว้ ＋</button>
         </div>
         <p className="mut" style={{ marginTop: 4 }}>แตะป้ายระดับเพื่อเปลี่ยนระดับ · แตะสถานะเพื่อสลับ พร้อม/ไม่พร้อม</p>
         {st.players.map((p) => (
@@ -340,40 +337,6 @@ function Setup({ st, act, busy, openSaved, onLevel, embedded }: { st: SessionSta
         </button>
       )}
     </>
-  );
-}
-
-function SavedSheet({ st, act, close }: { st: SessionState; act: Act; close: () => void }) {
-  const [list, setList] = useState<Saved[] | null>(null);
-  const [pick, setPick] = useState<Set<string>>(new Set());
-  const [q, setQ] = useState("");
-  useEffect(() => {
-    api<Saved[]>("/api/players", "GET").then(setList).catch(() => setList([]));
-  }, []);
-  const inSession = new Set(st.players.map((p) => p.playerId));
-  const avail = (list ?? []).filter((p) => !inSession.has(p.id) && p.nickname.toLowerCase().includes(q.toLowerCase()));
-  const toggle = (id: string) => {
-    const n = new Set(pick);
-    if (n.has(id)) n.delete(id);
-    else n.add(id);
-    setPick(n);
-  };
-  return (
-    <Sheet title="เลือกจากรายชื่อที่บันทึกไว้" close={close}>
-      <input className="inp" placeholder="🔎 ค้นหา" value={q} onChange={(e) => setQ(e.target.value)} />
-      {list === null && <p className="mut" style={{ padding: 12 }}>กำลังโหลด…</p>}
-      {list && avail.length === 0 && <p className="mut" style={{ padding: 12 }}>ไม่มีรายชื่อให้เลือก</p>}
-      {avail.map((p) => (
-        <label className="q" key={p.id} style={{ cursor: "pointer" }}>
-          <input type="checkbox" checked={pick.has(p.id)} onChange={() => toggle(p.id)} style={{ width: 20, height: 20 }} />
-          <Av name={p.nickname} src={p.picture_url} />
-          <span style={{ flex: 1 }}>{p.nickname}</span>
-        </label>
-      ))}
-      <button className="btn" style={{ marginTop: 12 }} disabled={!pick.size} onClick={async () => (await act({ type: "add", playerIds: [...pick] })) && close()}>
-        เพิ่ม {pick.size || ""} คน
-      </button>
-    </Sheet>
   );
 }
 

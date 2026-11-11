@@ -8,7 +8,8 @@ import { busyInMatch, canReserve, inNotStarted, liveCourtOf, startedCourtOf, typ
 import { courtNumbers, labelOf, parseCourtNumbers } from "./courts";
 import { computeRanking, countsForRank } from "./ranking";
 import { reopenError } from "./reopen";
-import { NEW_PLAYER_STATUS, ownStatusChange, restPlan, statusAfterClose } from "./ready";
+import { LEFT_ERROR, ownStatusChange, restPlan, statusAfterClose } from "./ready";
+import { FULL_ERROR, isFull, newSessionPlayerRow, registeredLevel, type RosterLevel } from "./join";
 import { canEndMatch, SHARE_CODE_RE, type LineProfile } from "./player-flow";
 import { moveTeam, pickNext, queuedIds, teamIsReady, type QueueTeam } from "./team-queue";
 import type { CourtView, FinishedGame, QueueTeamView, RankEntry, SessionInfo, SessionPlayerView, SessionState, Viewer } from "./types";
@@ -521,16 +522,26 @@ export async function addToSession(user: Organizer, sessionId: string, input: { 
   if (!ids.length) return;
   const saved = check(await db().from("players").select("id,level,level_session_id").eq("organizer_id", user.id).in("id", ids)) as Row[];
   const already = new Set((await loadPlayers(sessionId)).map((p) => p.playerId));
-  const rows = saved
-    .filter((p) => !already.has(p.id as string))
-    .map((p) => ({ session_id: sessionId, player_id: p.id, level: picked.get(p.id as string) ?? registeredLevel(p, sessionId, levels), status: NEW_PLAYER_STATUS }));
-  if (rows.length) check(await db().from("session_players").insert(rows));
+  await insertSessionPlayers(
+    sessionId,
+    (saved as unknown as RosterLevel[]).filter((p) => !already.has(p.id)),
+    levels,
+    picked,
+  );
   await autoFill(sessionId);
 }
 
-/** The level a player picked when registering on this ก๊วน's share page (null for any other ก๊วน). */
-function registeredLevel(p: Row, sessionId: string, levels: string[]): string | null {
-  return p.level_session_id === sessionId && isSessionLevel(levels, p.level) ? (p.level as string) : null;
+/** Self-join only: refuse when the ก๊วน already has SELF_JOIN_CAP players who haven't left. */
+async function assertRoomToSelfJoin(sessionId: string) {
+  const members = check(await db().from("session_players").select("id").eq("session_id", sessionId).neq("status", "left")) as Row[];
+  if (isFull(members.length)) throw new HttpError(409, FULL_ERROR);
+}
+
+/** The one way a roster player enters a session (organizer add, share-page register / พร้อม): ไม่พร้อม, per-ก๊วน level. */
+async function insertSessionPlayers(sessionId: string, saved: RosterLevel[], levels: string[], picked: Map<string, string>) {
+  const rows = saved.map((p) => newSessionPlayerRow(sessionId, p, levels, picked.get(p.id)));
+  // unique (session_id, player_id): a double tap never duplicates nor overwrites an existing row (e.g. left)
+  if (rows.length) check(await db().from("session_players").upsert(rows, { onConflict: "session_id,player_id", ignoreDuplicates: true }));
 }
 
 export async function startSession(sessionId: string) {
@@ -631,28 +642,42 @@ export async function viewerFor(code: string, account: LineProfile | null, organ
   ) as Row | null;
   if (!p) return { ...none, isOrganizer };
   const sp = check(await db().from("session_players").select("level").eq("session_id", s.id as string).eq("player_id", p.id as string).maybeSingle()) as Row | null;
-  const level = sp ? ((sp.level as string | null) ?? null) : registeredLevel(p, s.id as string, sessionLevels(s.levels));
+  const level = sp ? ((sp.level as string | null) ?? null) : registeredLevel(p as unknown as RosterLevel, s.id as string, sessionLevels(s.levels));
   return { ...none, isOrganizer, player: { playerId: p.id as string, nickname: p.nickname as string, level } };
 }
 
 /**
- * ลงทะเบียนเล่นก๊วนนี้: put this LINE account in the session organizer's roster (players) with its nickname, and remember
- * the level picked from THIS ก๊วน's list (applied when the organizer adds them to this ก๊วน).
- * Roster only: the organizer adds them to the queue. Registering again in the same roster is a no-op.
+ * ลงทะเบียนเล่นก๊วนนี้: put this LINE account in the session organizer's roster (players) with its nickname and the
+ * level picked from THIS ก๊วน's list, and add them to this ก๊วน as ไม่พร้อม (they press พร้อม when they arrive).
+ * Already in the roster: just added to this ก๊วน. Removed by the organizer (left) / ก๊วนจบแล้ว: not added.
  */
 export async function registerPlayer(code: string, account: LineProfile, input: { nickname?: unknown; level?: unknown }) {
   if (!SHARE_CODE_RE.test(code)) throw new HttpError(404, "ไม่พบก๊วน");
   const nickname = String(input.nickname ?? "").trim().slice(0, 40);
   if (!nickname) throw new HttpError(400, "กรุณาใส่ชื่อเล่น");
-  const s = check(await db().from("sessions").select("id,organizer_id,levels").eq("share_code", code).maybeSingle()) as Row | null;
+  const s = check(await db().from("sessions").select("id,organizer_id,levels,status").eq("share_code", code).maybeSingle()) as Row | null;
   if (!s) throw new HttpError(404, "ไม่พบก๊วน");
-  if (!isSessionLevel(sessionLevels(s.levels), input.level)) throw new HttpError(400, "กรุณาเลือกระดับ");
+  const levels = sessionLevels(s.levels);
+  if (!isSessionLevel(levels, input.level)) throw new HttpError(400, "กรุณาเลือกระดับ");
   const org = s.organizer_id as string;
-  const mine = check(await db().from("players").select("id").eq("organizer_id", org).eq("line_user_id", account.lineId).maybeSingle()) as Row | null;
-  if (mine) return;
-  const taken = check(await db().from("players").select("id").eq("organizer_id", org).eq("nickname", nickname).maybeSingle()) as Row | null;
-  if (taken) throw new HttpError(400, "ชื่อเล่นนี้มีในก๊วนแล้ว ลองชื่ออื่น");
-  check(await db().from("players").insert({ organizer_id: org, nickname, level: input.level, level_session_id: s.id, line_user_id: account.lineId, line_name: account.name, picture_url: account.picture }));
+  const sid = s.id as string;
+  const cols = "id,level,level_session_id";
+  let mine = check(await db().from("players").select(cols).eq("organizer_id", org).eq("line_user_id", account.lineId).maybeSingle()) as RosterLevel | null;
+  const ended = s.status === "ended";
+  if (mine) {
+    const sp = check(await db().from("session_players").select("status").eq("session_id", sid).eq("player_id", mine.id).maybeSingle()) as Row | null;
+    if (sp?.status === "left") throw new HttpError(403, LEFT_ERROR);
+    if (!sp && !ended) await assertRoomToSelfJoin(sid);
+  } else {
+    if (!ended) await assertRoomToSelfJoin(sid); // full: refuse before creating the roster player
+    const taken = check(await db().from("players").select("id").eq("organizer_id", org).eq("nickname", nickname).maybeSingle()) as Row | null;
+    if (taken) throw new HttpError(400, "ชื่อเล่นนี้มีในก๊วนแล้ว ลองชื่ออื่น");
+    mine = check(
+      await db().from("players").insert({ organizer_id: org, nickname, level: input.level, level_session_id: sid, line_user_id: account.lineId, line_name: account.name, picture_url: account.picture }).select(cols).single(),
+    ) as RosterLevel;
+  }
+  if (ended) return; // roster only: an ended ก๊วน takes no new players
+  await insertSessionPlayers(sid, [mine], levels, new Map([[mine.id, input.level]]));
 }
 
 export interface ProfileGang {
@@ -686,7 +711,7 @@ export async function profileGangs(lineId: string): Promise<ProfileGang[]> {
 /** Share page: a logged-in player sets their OWN พร้อม / ไม่พร้อม in this session (same effect as the organizer's พัก). */
 export async function setOwnReady(code: string, viewer: Pick<Viewer, "player">, ready: boolean) {
   if (!SHARE_CODE_RE.test(code)) throw new HttpError(404, "ไม่พบก๊วน");
-  const s = check(await db().from("sessions").select("id,status").eq("share_code", code).maybeSingle()) as Row | null;
+  const s = check(await db().from("sessions").select("id,organizer_id,levels,status").eq("share_code", code).maybeSingle()) as Row | null;
   if (!s) throw new HttpError(404, "ไม่พบก๊วน");
   if (s.status === "ended") throw new HttpError(400, "ก๊วนนี้จบแล้ว");
   const me = viewer.player?.playerId ?? null;
@@ -694,5 +719,17 @@ export async function setOwnReady(code: string, viewer: Pick<Viewer, "player">, 
   const started = !!me && (await loadLiveMatches(s.id as string)).some((m) => m.started !== false && m.match_players.some((x) => x.player_id === me));
   const d = ownStatusChange(me, sp, ready, started);
   if (!d.ok) throw new HttpError(d.status, d.error);
+  if (d.ok && d.join) {
+    // in the roster but not in this ก๊วน yet: join like an organizer add (ไม่พร้อม, per-ก๊วน level), then พร้อม
+    const p = check(await db().from("players").select("id,level,level_session_id").eq("id", me!).eq("organizer_id", s.organizer_id as string).maybeSingle()) as RosterLevel | null;
+    if (!p) throw new HttpError(401, "เข้า LINE และลงทะเบียนก่อน");
+    await assertRoomToSelfJoin(s.id as string);
+    await insertSessionPlayers(s.id as string, [p], sessionLevels(s.levels), new Map());
+    const joined = (await loadPlayers(s.id as string)).find((x) => x.playerId === me);
+    if (!joined) throw new HttpError(500, "เข้าก๊วนไม่สำเร็จ ลองใหม่");
+    if (joined.status === "left") throw new HttpError(403, LEFT_ERROR);
+    await setResting(s.id as string, joined.id, false);
+    return;
+  }
   if (d.change) await setResting(s.id as string, sp!.id, !ready);
 }

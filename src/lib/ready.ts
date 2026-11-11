@@ -11,7 +11,10 @@ export const NEW_PLAYER_STATUS: SPStatus = "resting";
 /** Faded-list tag for a ไม่พร้อม player: never played here yet = ยังไม่มา, otherwise พัก. */
 export const notReadyLabel = (gamesPlayed: number) => (gamesPlayed > 0 ? "😴 พัก" : "ยังไม่มา");
 
-export type OwnStatusDecision = { ok: true; change: boolean } | { ok: false; status: number; error: string };
+export type OwnStatusDecision = { ok: true; change: boolean; join?: true } | { ok: false; status: number; error: string };
+
+/** Removed by the organizer (status left): only the organizer can bring them back. */
+export const LEFT_ERROR = "ผู้จัดนำคุณออกจากก๊วนนี้แล้ว · ติดต่อผู้จัดเพื่อกลับเข้าก๊วน";
 
 /**
  * A logged-in player switching their OWN status on the share page. `target` is the session player the request
@@ -25,7 +28,8 @@ export function ownStatusChange(
   inStartedGame: boolean,
 ): OwnStatusDecision {
   if (!viewerPlayerId) return { ok: false, status: 401, error: "เข้า LINE และลงทะเบียนก่อน" };
-  if (!target || target.status === "left") return { ok: false, status: 400, error: "ยังไม่อยู่ในก๊วนนี้ · ผู้จัดเป็นคนเพิ่มเข้าคิว" };
+  if (!target) return ready ? { ok: true, change: true, join: true } : { ok: true, change: false };
+  if (target.status === "left") return { ok: false, status: 403, error: LEFT_ERROR };
   if (target.playerId !== viewerPlayerId) return { ok: false, status: 403, error: "เปลี่ยนได้เฉพาะสถานะของตัวเอง" };
   if (inStartedGame) return { ok: false, status: 400, error: "ระหว่างเล่นเปลี่ยนไม่ได้ · จบเกมแล้วค่อยกด" };
   const isReady = target.status === "waiting" || target.status === "playing"; // playing here = on a รอเริ่ม court

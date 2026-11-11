@@ -33,8 +33,7 @@ describe("พร้อม / ไม่พร้อม", () => {
 
   it("not logged in / not registered, or not in this session", () => {
     expect(ownStatusChange(null, { playerId: "me", status: "resting" }, true, false)).toMatchObject({ ok: false, status: 401 });
-    expect(ownStatusChange("me", undefined, true, false)).toMatchObject({ ok: false, status: 400 });
-    expect(ownStatusChange("me", { playerId: "me", status: "left" }, true, false)).toMatchObject({ ok: false, status: 400 });
+    expect(ownStatusChange("me", { playerId: "me", status: "left" }, true, false)).toMatchObject({ ok: false, status: 403 });
   });
 
   it("locked once the game has started", () => {

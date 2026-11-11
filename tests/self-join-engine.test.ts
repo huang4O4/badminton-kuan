@@ -1,0 +1,181 @@
+/**
+ * Share-page self-join through the real engine functions, against a tiny in-memory stand-in for the Supabase client
+ * (only the query shapes these paths use). auto_start is off, so no court filling runs.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+type Row = Record<string, unknown>;
+const tables: Record<string, Row[]> = {};
+let seq = 0;
+
+function query(table: string) {
+  const rows = () => (tables[table] ??= []);
+  const filters: ((r: Row) => boolean)[] = [];
+  let op: { kind: "select" | "insert" | "upsert" | "update" | "delete"; data?: Row[]; patch?: Row; ignore?: boolean; keys?: string[] } = { kind: "select" };
+  let embedPlayers = false;
+  let one: "single" | "maybe" | null = null;
+  const run = () => {
+    let out: Row[];
+    if (op.kind === "insert" || op.kind === "upsert") {
+      out = [];
+      for (const d of op.data!) {
+        const dup = op.keys && rows().find((r) => op.keys!.every((k) => r[k] === d[k]));
+        if (dup) {
+          if (!op.ignore) return { data: null, error: { message: "duplicate key" } };
+          continue;
+        }
+        const r = { id: `id${++seq}`, created_at: seq, ...d };
+        rows().push(r);
+        out.push(r);
+      }
+    } else {
+      out = rows().filter((r) => filters.every((f) => f(r)));
+      if (op.kind === "update") out.forEach((r) => Object.assign(r, op.patch));
+      if (op.kind === "delete") tables[table] = rows().filter((r) => !out.includes(r));
+    }
+    if (embedPlayers) out = out.map((r) => ({ ...r, players: (tables.players ?? []).find((p) => p.id === r.player_id) ?? null }));
+    if (one) return out.length ? { data: out[0], error: null } : one === "single" ? { data: null, error: { message: "no rows" } } : { data: null, error: null };
+    return { data: out, error: null };
+  };
+  const q = {
+    select(cols?: string) {
+      if (cols?.includes("players(")) embedPlayers = true;
+      return q;
+    },
+    insert(d: Row | Row[]) {
+      op = { kind: "insert", data: [d].flat(), keys: table === "session_players" ? ["session_id", "player_id"] : undefined };
+      return q;
+    },
+    upsert(d: Row[], o: { onConflict: string; ignoreDuplicates?: boolean }) {
+      op = { kind: "upsert", data: d, keys: o.onConflict.split(","), ignore: o.ignoreDuplicates };
+      return q;
+    },
+    update(patch: Row) {
+      op = { kind: "update", patch };
+      return q;
+    },
+    delete() {
+      op = { kind: "delete" };
+      return q;
+    },
+    eq: (k: string, v: unknown) => (filters.push((r) => r[k] === v), q),
+    neq: (k: string, v: unknown) => (filters.push((r) => r[k] !== v), q),
+    in: (k: string, v: unknown[]) => (filters.push((r) => v.includes(r[k])), q),
+    order: () => q,
+    single: () => ((one = "single"), q),
+    maybeSingle: () => ((one = "maybe"), q),
+    then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(run()).then(res, rej),
+  };
+  return q;
+}
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({ cookies: vi.fn() }));
+vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
+vi.mock("../src/lib/db", () => ({ db: () => ({ from: query, rpc: async () => ({ data: null, error: null }) }), audit: vi.fn() }));
+
+const { addToSession, registerPlayer, setOwnReady, viewerFor } = await import("../src/lib/engine");
+const { FULL_ERROR, SELF_JOIN_CAP } = await import("../src/lib/join");
+
+const CODE = "abcdefghjk";
+const LEVELS = ["ลูกเจี๊ยบ", "ไก่โอ๊ค", "ไก่แจ้"];
+const account = { lineId: "U1", name: "Tom", picture: null };
+const sps = () => tables.session_players ?? [];
+
+beforeEach(() => {
+  for (const k of Object.keys(tables)) delete tables[k];
+  tables.sessions = [{ id: "s1", organizer_id: "o1", share_code: CODE, status: "live", auto_start: false, levels: LEVELS }];
+});
+
+describe("ลงทะเบียน / พร้อม จากหน้าแชร์", () => {
+  it("register: roster player + this session as ไม่พร้อม with the picked level", async () => {
+    await registerPlayer(CODE, account, { nickname: "ทอม", level: "ไก่โอ๊ค" });
+    expect(tables.players).toHaveLength(1);
+    expect(sps()).toEqual([expect.objectContaining({ session_id: "s1", player_id: tables.players[0].id, status: "resting", level: "ไก่โอ๊ค" })]);
+  });
+
+  it("register again: no duplicate row, status kept", async () => {
+    await registerPlayer(CODE, account, { nickname: "ทอม", level: "ไก่โอ๊ค" });
+    sps()[0].status = "waiting";
+    await registerPlayer(CODE, account, { nickname: "ทอม", level: "ไก่แจ้" });
+    expect(sps()).toHaveLength(1);
+    expect(sps()[0]).toMatchObject({ status: "waiting", level: "ไก่โอ๊ค" });
+  });
+
+  it("existing roster player not in this session: register sheet adds them to this session", async () => {
+    tables.players = [{ id: "p1", organizer_id: "o1", nickname: "ทอม", line_user_id: "U1", level: "ไก่แจ้", level_session_id: "old" }];
+    await registerPlayer(CODE, account, { nickname: "ทอม", level: "ลูกเจี๊ยบ" });
+    expect(sps()).toEqual([expect.objectContaining({ player_id: "p1", status: "resting", level: "ลูกเจี๊ยบ" })]);
+  });
+
+  it("existing roster player not in this session pressing พร้อม joins as พร้อม (waiting), no level yet", async () => {
+    tables.players = [{ id: "p1", organizer_id: "o1", nickname: "ทอม", line_user_id: "U1", level: "ไก่แจ้", level_session_id: "old" }];
+    const viewer = await viewerFor(CODE, account, null);
+    expect(viewer.player?.playerId).toBe("p1");
+    await setOwnReady(CODE, viewer, true);
+    expect(sps()).toEqual([expect.objectContaining({ session_id: "s1", player_id: "p1", status: "waiting", level: null })]);
+  });
+
+  it("removed by the organizer (left): cannot rejoin by พร้อม or by registering", async () => {
+    tables.players = [{ id: "p1", organizer_id: "o1", nickname: "ทอม", line_user_id: "U1" }];
+    tables.session_players = [{ id: "sp1", session_id: "s1", player_id: "p1", status: "left", level: null, games_played: 2, queued_at: "x", created_at: 0 }];
+    const viewer = await viewerFor(CODE, account, null);
+    await expect(setOwnReady(CODE, viewer, true)).rejects.toMatchObject({ status: 403 });
+    await expect(registerPlayer(CODE, account, { nickname: "ทอม", level: "ไก่โอ๊ค" })).rejects.toMatchObject({ status: 403 });
+    expect(sps()[0].status).toBe("left");
+  });
+
+  it("ended session: พร้อม is refused and registering adds to the roster only", async () => {
+    tables.sessions[0].status = "ended";
+    await registerPlayer(CODE, account, { nickname: "ทอม", level: "ไก่โอ๊ค" });
+    expect(tables.players).toHaveLength(1);
+    expect(sps()).toHaveLength(0);
+    await expect(setOwnReady(CODE, await viewerFor(CODE, account, null), true)).rejects.toMatchObject({ status: 400 });
+    expect(sps()).toHaveLength(0);
+  });
+});
+
+describe("ก๊วนเต็ม: self-join stops at SELF_JOIN_CAP", () => {
+  const fill = (n: number, status = "resting") => {
+    tables.players = Array.from({ length: n }, (_, i) => ({ id: `f${i}`, organizer_id: "o1", nickname: `f${i}` }));
+    tables.session_players = Array.from({ length: n }, (_, i) => ({ id: `fsp${i}`, session_id: "s1", player_id: `f${i}`, status, level: null, games_played: 0, queued_at: "x", created_at: i }));
+  };
+
+  it("full: registering is refused before any roster row is created", async () => {
+    fill(SELF_JOIN_CAP);
+    await expect(registerPlayer(CODE, account, { nickname: "ทอม", level: "ไก่โอ๊ค" })).rejects.toMatchObject({ status: 409, message: FULL_ERROR });
+    expect(tables.players.some((p) => p.line_user_id === "U1")).toBe(false);
+    expect(sps()).toHaveLength(SELF_JOIN_CAP);
+  });
+
+  it("full: an existing roster player pressing พร้อม is refused", async () => {
+    fill(SELF_JOIN_CAP);
+    tables.players.push({ id: "p1", organizer_id: "o1", nickname: "ทอม", line_user_id: "U1" });
+    await expect(setOwnReady(CODE, await viewerFor(CODE, account, null), true)).rejects.toMatchObject({ status: 409, message: FULL_ERROR });
+    await expect(registerPlayer(CODE, account, { nickname: "ทอม", level: "ไก่โอ๊ค" })).rejects.toMatchObject({ status: 409 });
+    expect(sps()).toHaveLength(SELF_JOIN_CAP);
+  });
+
+  it("left players don't count toward the cap", async () => {
+    fill(SELF_JOIN_CAP);
+    sps()[0].status = "left";
+    await registerPlayer(CODE, account, { nickname: "ทอม", level: "ไก่โอ๊ค" });
+    expect(sps()).toHaveLength(SELF_JOIN_CAP + 1);
+  });
+
+  it("full: a player already in the ก๊วน can still switch พร้อม / ไม่พร้อม", async () => {
+    fill(SELF_JOIN_CAP - 1);
+    await registerPlayer(CODE, account, { nickname: "ทอม", level: "ไก่โอ๊ค" }); // the 200th
+    const viewer = await viewerFor(CODE, account, null);
+    await setOwnReady(CODE, viewer, true);
+    expect(sps().find((r) => r.player_id === viewer.player!.playerId)?.status).toBe("waiting");
+    await setOwnReady(CODE, viewer, false);
+    expect(sps().find((r) => r.player_id === viewer.player!.playerId)?.status).toBe("resting");
+  });
+
+  it("organizer adding players is not capped", async () => {
+    fill(SELF_JOIN_CAP);
+    await addToSession({ id: "o1", role: "organizer" } as never, "s1", { nickname: "คนที่201", level: "ไก่แจ้" });
+    expect(sps()).toHaveLength(SELF_JOIN_CAP + 1);
+  });
+});
