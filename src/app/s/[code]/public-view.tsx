@@ -208,7 +208,7 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
 }
 
 /**
- * "คุณคือ «ชื่อ»": where you are now and your own status buttons (locked while a game you're in has started):
+ * My status bar (my name): where you are now and your own status buttons (locked while a game you're in has started):
  * ยังไม่มา → พร้อมเล่น · พร้อม / พัก → ไม่พร้อม | พร้อมเล่น | ไม่ไหวเลี้ยว · กลับบ้าน (left) → no buttons (organizer's กลับมา).
  */
 function MeBar({ st, name, picture, playerId, code, busy, onReady, onHome }: { st: PublicState; name: string; picture: string | null; playerId: string; code: string; busy: boolean; onReady: (ready: boolean) => void; onHome: () => void }) {
@@ -233,7 +233,7 @@ function MeBar({ st, name, picture, playerId, code, busy, onReady, onHome }: { s
       <div className="who">
         <Av name={name} src={picture} size="md" />
         <a href={`/profile?from=${code}`} style={{ flex: 1, minWidth: 0, color: "inherit", textDecoration: "none" }}>
-          <b>คุณคือ «{name}»</b><span className="mut">{where}</span>
+          <b>{name}</b><span className="mut">{where}</span>
         </a>
         {sp && <span className={`stat-pill ${pill.c}`}><span className="d" />{pill.t}</span>}
       </div>
