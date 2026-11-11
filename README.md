@@ -17,6 +17,8 @@ Any other LINE account that logs in is rejected; only a row in `access_requests`
 ## Pairing algorithm (`src/lib/pairing.ts`)
 Levels BG=1, N=2, S=3, P=4. Next 4 = waiting players sorted by fewest games, then longest wait (resting skipped). Of the 3 possible splits, pick the smallest point difference; ties broken by fewer repeat partners, then fewer repeat opponents (from this session's history), then random. When a court taps “จบเกม”, those 4 go to the back of the queue and the court is refilled automatically.
 
+Player status in a ก๊วน: พร้อม (`waiting`), on a court (`playing`), ไม่พร้อม (`resting`) and 🏠 กลับบ้าน (`left`). ไม่พร้อม shows ยังไม่มา until the player presses พร้อม after the ก๊วน was last started/reopened (`session_players.arrived`, migration `…0014`), then 😴 พัก. On the share page a player can go 🏠 ไม่ไหวเลี้ยว (left, out of the queue); only the organizer's กลับมา brings them back.
+
 Concurrency: ending a game and claiming a court go through two Postgres functions, `finish_match` and `claim_match` (migration `…0003`). They lock the session row and re-check that the 4 players are still waiting, so two phones tapping “จบเกม” on different courts at once can't put the same person on two courts. Rest/rejoin/swap use conditional updates and answer 409 if the player's status changed under them.
 
 ## Setup

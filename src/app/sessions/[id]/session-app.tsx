@@ -9,7 +9,7 @@ import { CourtNumbersEditor, courtNumbersValid } from "@/components/court-number
 import { RankTab, Tabs, type Tab } from "@/components/rank";
 import { Av, BottomNav, LevelsProvider, Lv, thaiDate, timeRange } from "@/components/ui";
 import { api, bangkokToday } from "@/lib/client";
-import { notReadyLabel, onCourtLabel } from "@/lib/ready";
+import { HOME_LABEL, notReadyLabel, onCourtLabel } from "@/lib/ready";
 import { reopenError } from "@/lib/reopen";
 import { busyHint, reservableGroups } from "@/lib/reservations";
 import type { OrganizerSelf } from "@/lib/engine";
@@ -170,7 +170,7 @@ export default function SessionApp({ initial, self: initialSelf }: { initial: Se
                 {st.resting.map((p) => (
                   <div className="q" key={p.id}>
                     <Lv level={p.level} /><span style={{ flex: 1 }}>{p.nickname}</span>
-                    <span className="tagnr">{notReadyLabel(p.gamesPlayed)}</span>
+                    <span className="tagnr">{notReadyLabel(p.arrived)}</span>
                     <button className="pill" disabled={busy} onClick={() => act({ type: "rest", spId: p.id, resting: false })}>✓ พร้อม</button>
                   </div>
                 ))}
@@ -340,10 +340,10 @@ function Setup({ st, act, busy, self, onLevel, embedded }: { st: SessionState; a
             <span style={{ flex: 1 }}>{p.nickname}</span>
             {p.status === "waiting" || p.status === "resting" ? (
               <button type="button" className={`stat-pill ${p.status === "waiting" ? "ok" : "no"}`} disabled={busy} onClick={() => act({ type: "rest", spId: p.id, resting: p.status === "waiting" })}>
-                <span className="d" />{p.status === "waiting" ? "พร้อม" : notReadyLabel(p.gamesPlayed)}
+                <span className="d" />{p.status === "waiting" ? "พร้อม" : notReadyLabel(p.arrived)}
               </button>
             ) : (
-              p.status === "playing" && onCourtLabel(st.courts, p.playerId) === "รอเริ่ม" ? <span className="st-wait">รอเริ่ม</span> : <span className="mut">{p.status === "playing" ? "กำลังเล่น" : "กลับแล้ว"}</span>
+              p.status === "playing" && onCourtLabel(st.courts, p.playerId) === "รอเริ่ม" ? <span className="st-wait">รอเริ่ม</span> : <span className="mut">{p.status === "playing" ? "กำลังเล่น" : HOME_LABEL}</span>
             )}
             {p.status === "left" ? (
               <button className="pill" disabled={busy} onClick={() => act({ type: "rejoin", spId: p.id })}>กลับมา</button>
@@ -461,7 +461,7 @@ function EditSheet({ st, matchId, out, act, close }: { st: SessionState; matchId
                 <span style={{ flex: 1, minWidth: 0 }}>
                   {p.nickname}
                   <span className="mut" style={{ display: "block" }}>
-                    {p.status === "resting" ? "😴 พัก · " : p.queuedTeam ? `📌 ทีมถัดไป #${st.teams.find((t) => t.id === p.queuedTeam)?.no ?? "?"} · ` : ""}
+                    {p.status === "resting" ? `${notReadyLabel(p.arrived)} · ` : p.queuedTeam ? `📌 ทีมถัดไป #${st.teams.find((t) => t.id === p.queuedTeam)?.no ?? "?"} · ` : ""}
                     ทีม {inA ? "A" : "B"} = {myPts + pt(p)} แต้ม · อีกทีม {otherPts}
                   </span>
                 </span>

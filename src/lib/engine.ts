@@ -8,7 +8,7 @@ import { busyInMatch, canReserve, inNotStarted, liveCourtOf, startedCourtOf, typ
 import { courtNumbers, labelOf, parseCourtNumbers } from "./courts";
 import { computeRanking, countsForRank } from "./ranking";
 import { reopenError } from "./reopen";
-import { LEFT_ERROR, ownStatusChange, restPlan, statusAfterClose } from "./ready";
+import { LEFT_ERROR, ownHomeChange, ownStatusChange, restPlan, statusAfterClose } from "./ready";
 import { FULL_ERROR, isFull, newSessionPlayerRow, registeredLevel, type RosterLevel } from "./join";
 import { canEndMatch, SHARE_CODE_RE, type LineProfile } from "./player-flow";
 import { moveTeam, pickNext, queuedIds, teamIsReady, type QueueTeam } from "./team-queue";
@@ -39,7 +39,7 @@ async function loadPlayers(sessionId: string): Promise<SessionPlayerView[]> {
   const [res, levels] = await Promise.all([
     db()
       .from("session_players")
-      .select("id,player_id,level,status,games_played,queued_at,players(nickname,picture_url)")
+      .select("id,player_id,level,status,games_played,arrived,queued_at,players(nickname,picture_url)")
       .eq("session_id", sessionId)
       .order("created_at"),
     loadLevels(sessionId),
@@ -54,6 +54,7 @@ async function loadPlayers(sessionId: string): Promise<SessionPlayerView[]> {
     points: levelPoints(levels, r.level as string | null),
     status: r.status as SessionPlayerView["status"],
     gamesPlayed: r.games_played as number,
+    arrived: r.arrived === true,
     queuedAt: r.queued_at as string,
     queuedTeam: null,
   }));
@@ -437,7 +438,7 @@ export async function swapPlayer(sessionId: string, matchId: string, outPlayerId
   const pin = players.find((x) => x.playerId === inPlayerId);
   const pout = players.find((x) => x.playerId === outPlayerId);
   if (!pin || !pout || (pin.status !== "waiting" && pin.status !== "resting")) throw new HttpError(400, "เลือกได้เฉพาะคนที่รอคิวหรือพักอยู่");
-  await setSPIf(pin.id, ["waiting", "resting"], { status: "playing" });
+  await setSPIf(pin.id, ["waiting", "resting"], { status: "playing", arrived: true });
   const moved = check(
     await db().from("match_players").update({ player_id: inPlayerId }).eq("match_id", matchId).eq("player_id", outPlayerId).select("player_id"),
   ) as Row[];
@@ -470,7 +471,7 @@ export async function setResting(sessionId: string, spId: string, resting: boole
     if (plan.kind === "cancel") await fillCourts(sessionId, [plan.courtNo]);
   } else {
     if (p.status === "playing") throw new HttpError(400, "ผู้เล่นกำลังเล่นอยู่ รอจบเกมก่อน");
-    await setSPIf(spId, ["resting", "waiting"], { status: "waiting", queued_at: new Date().toISOString() });
+    await setSPIf(spId, ["resting", "waiting"], { status: "waiting", arrived: true, queued_at: new Date().toISOString() });
     await autoFill(sessionId);
   }
 }
@@ -497,7 +498,7 @@ export async function removeFromSession(sessionId: string, spId: string) {
 
 export async function rejoin(sessionId: string, spId: string) {
   assertId(spId);
-  await setSPIf(spId, ["left", "resting"], { status: "waiting", queued_at: new Date().toISOString() });
+  await setSPIf(spId, ["left", "resting"], { status: "waiting", arrived: true, queued_at: new Date().toISOString() });
   await autoFill(sessionId);
 }
 
@@ -591,6 +592,8 @@ export async function startSession(sessionId: string) {
   // only the scheduled/ended -> live transition resets wait clocks (a double tap on "start" must not)
   const went = check(await db().from("sessions").update({ status: "live" }).eq("id", sessionId).neq("status", "live").select("id")) as Row[];
   if (went.length) {
+    // a new round: nobody has arrived yet (ยังไม่มา) except those already พร้อม before the first start
+    check(await db().from("session_players").update({ arrived: false }).eq("session_id", sessionId).in("status", ["resting", "left"]));
     const plan = requeueAtStart(await loadPlayers(sessionId), Date.now());
     await Promise.all(plan.map((x) => db().from("session_players").update({ queued_at: x.queuedAt }).eq("id", x.id).eq("status", "waiting")));
   }
@@ -775,4 +778,25 @@ export async function setOwnReady(code: string, viewer: Pick<Viewer, "player">, 
     return;
   }
   if (d.change) await setResting(s.id as string, sp!.id, !ready);
+}
+
+/**
+ * Share page ไม่ไหวเลี้ยว: the player goes home (status left, even with 0 games, so they can't rejoin themselves).
+ * Leaves the queue / waiting team / a รอเริ่ม court exactly like going ไม่พร้อม (refill included), then left.
+ * Only the organizer's กลับมา brings them back.
+ */
+export async function setOwnHome(code: string, viewer: Pick<Viewer, "player">) {
+  if (!SHARE_CODE_RE.test(code)) throw new HttpError(404, "ไม่พบก๊วน");
+  const s = check(await db().from("sessions").select("id,status").eq("share_code", code).maybeSingle()) as Row | null;
+  if (!s) throw new HttpError(404, "ไม่พบก๊วน");
+  if (s.status === "ended") throw new HttpError(400, "ก๊วนนี้จบแล้ว");
+  const sid = s.id as string;
+  const me = viewer.player?.playerId ?? null;
+  const sp = me ? (await loadPlayers(sid)).find((p) => p.playerId === me) : undefined;
+  const started = !!me && (await loadLiveMatches(sid)).some((m) => m.started !== false && m.match_players.some((x) => x.player_id === me));
+  const d = ownHomeChange(me, sp, started);
+  if (!d.ok) throw new HttpError(d.status, d.error);
+  if (!d.change) return;
+  await setResting(sid, sp!.id, true);
+  await setSPIf(sp!.id, ["resting"], { status: "left" });
 }

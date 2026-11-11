@@ -368,3 +368,8 @@ button.stat-pill { cursor: pointer; }
 .or::before, .or::after { content: ""; flex: 1; border-top: 1px dashed #ccc; }
 .name-me { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
 .name-me .inp { margin: 0; flex: 1; min-width: 0; }
+
+/* ไม่ไหวเลี้ยว / กลับบ้าน (share page status bar) */
+.stat-pill.home { background: #eef2ff; color: #3730a3; border-color: #c7d2fe; }
+.seg .home { color: #3730a3; }
+.ready-card .btn.ok-one { margin-top: 12px; background: #16a34a; }

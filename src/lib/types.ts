@@ -13,6 +13,8 @@ export interface SessionPlayerView {
   points: number | null;
   status: SPStatus;
   gamesPlayed: number;
+  /** pressed พร้อม since the ก๊วน was last opened: ไม่พร้อม shows 😴 พัก, else ยังไม่มา */
+  arrived: boolean;
   queuedAt: string;
   /** id of the waiting team ("ทีมถัดไป") this player is lined up in, if any */
   queuedTeam: string | null;

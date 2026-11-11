@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildHistory, type QueuePlayer } from "../src/lib/pairing";
-import { NEW_PLAYER_STATUS, notReadyLabel, ownStatusChange, restPlan, type LiveGame } from "../src/lib/ready";
+import { HOME_LABEL, NEW_PLAYER_STATUS, notReadyLabel, ownHomeChange, ownStatusChange, restPlan, type LiveGame } from "../src/lib/ready";
 import { pickNext, type QueueTeam } from "../src/lib/team-queue";
 type Level = "BG" | "N" | "S" | "P";
 const PTS: Record<Level, number> = { BG: 1, N: 2, S: 3, P: 4 };
@@ -13,9 +13,23 @@ describe("พร้อม / ไม่พร้อม", () => {
     expect(NEW_PLAYER_STATUS).toBe("resting");
   });
 
-  it("labels: never played = ยังไม่มา, played = พัก", () => {
-    expect(notReadyLabel(0)).toBe("ยังไม่มา");
-    expect(notReadyLabel(2)).toBe("😴 พัก");
+  it("labels: not arrived since the ก๊วน opened = ยังไม่มา, arrived then ไม่พร้อม = พัก, left = กลับบ้าน", () => {
+    expect(notReadyLabel(false)).toBe("ยังไม่มา");
+    expect(notReadyLabel(true)).toBe("😴 พัก");
+    expect(HOME_LABEL).toBe("🏠 กลับบ้าน");
+  });
+
+  it("ไม่ไหวเลี้ยว: only your own entry, once arrived, not during a started game; already home = no change", () => {
+    const me = (status: "waiting" | "resting" | "playing" | "left", arrived = true) => ({ playerId: "me", status, arrived });
+    expect(ownHomeChange("me", me("waiting"), false)).toEqual({ ok: true, change: true });
+    expect(ownHomeChange("me", me("resting"), false)).toEqual({ ok: true, change: true });
+    expect(ownHomeChange("me", me("playing"), false)).toEqual({ ok: true, change: true }); // on a รอเริ่ม court
+    expect(ownHomeChange("me", me("playing"), true)).toMatchObject({ ok: false, status: 400 });
+    expect(ownHomeChange("me", me("resting", false), false)).toMatchObject({ ok: false, status: 400 });
+    expect(ownHomeChange("me", me("left"), false)).toEqual({ ok: true, change: false });
+    expect(ownHomeChange("me", { ...me("waiting"), playerId: "other" }, false)).toMatchObject({ ok: false, status: 403 });
+    expect(ownHomeChange("me", undefined, false)).toMatchObject({ ok: false, status: 400 });
+    expect(ownHomeChange(null, me("waiting"), false)).toMatchObject({ ok: false, status: 401 });
   });
 
   it("a player can set their own status", () => {

@@ -74,7 +74,7 @@ vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("../src/lib/db", () => ({ db: () => ({ from: query, rpc: async () => ({ data: null, error: null }) }), audit: vi.fn() }));
 
-const { addSelf, addToSession, organizerSelf, registerPlayer, setOwnReady, viewerFor } = await import("../src/lib/engine");
+const { addSelf, addToSession, organizerSelf, registerPlayer, rejoin, reopenSession, setOwnHome, setOwnReady, startSession, viewerFor } = await import("../src/lib/engine");
 const { FULL_ERROR, SELF_JOIN_CAP } = await import("../src/lib/join");
 
 const CODE = "abcdefghjk";
@@ -233,5 +233,72 @@ describe("ผู้จัดลงเล่น (organizer adds themself, no play
     tables.session_players = Array.from({ length: SELF_JOIN_CAP }, (_, i) => ({ id: `fsp${i}`, session_id: "s1", player_id: `f${i}`, status: "resting", created_at: i }));
     await addSelf(org, "s1", { nickname: "Jingxuan", level: "ไก่แจ้" });
     expect(sps()).toHaveLength(SELF_JOIN_CAP + 1);
+  });
+});
+
+describe("ยังไม่มา / พัก / กลับบ้าน (arrived since the ก๊วน opened)", () => {
+  const SP1 = "00000000-0000-4000-8000-000000000001";
+  const join = async () => {
+    tables.players = [{ id: "p1", organizer_id: "o1", nickname: "ทอม", line_user_id: "U1" }];
+    tables.session_players = [{ id: SP1, session_id: "s1", player_id: "p1", status: "resting", arrived: false, level: "ไก่แจ้", games_played: 0, queued_at: "2026-11-11T10:00:00Z", created_at: 0 }];
+    return viewerFor(CODE, account, null);
+  };
+  const me = () => sps()[0];
+
+  it("พร้อม marks arrived; ไม่พร้อม after that stays arrived (😴 พัก)", async () => {
+    const v = await join();
+    await setOwnReady(CODE, v, true);
+    expect(me()).toMatchObject({ status: "waiting", arrived: true });
+    await setOwnReady(CODE, v, false);
+    expect(me()).toMatchObject({ status: "resting", arrived: true });
+  });
+
+  it("start / reopen clears arrived for everyone not already พร้อม", async () => {
+    await join();
+    me().arrived = true;
+    tables.session_players.push({ id: "sp2", session_id: "s1", player_id: "p2", status: "waiting", arrived: true, games_played: 0, queued_at: "x", created_at: 1 });
+    tables.session_players.push({ id: "sp3", session_id: "s1", player_id: "p3", status: "left", arrived: true, games_played: 3, queued_at: "x", created_at: 2 });
+    tables.sessions[0].status = "ended";
+    await startSession("s1");
+    expect(sps().map((r) => r.arrived)).toEqual([false, true, false]);
+    expect(tables.sessions[0].status).toBe("live");
+    tables.sessions[0].status = "ended";
+    me().arrived = true;
+    await reopenSession("s1", { play_date: "2099-01-01", start_time: "18:00", end_time: "21:00" });
+    expect(me().arrived).toBe(false);
+  });
+
+  it("ไม่ไหวเลี้ยว: goes left even with 0 games (not deleted) and can't come back by themselves", async () => {
+    const v = await join();
+    await setOwnReady(CODE, v, true);
+    await setOwnHome(CODE, v);
+    expect(sps()).toEqual([expect.objectContaining({ id: SP1, status: "left", games_played: 0 })]);
+    await expect(setOwnReady(CODE, v, true)).rejects.toMatchObject({ status: 403 });
+    await expect(registerPlayer(CODE, account, { nickname: "ทอม", level: "ไก่แจ้" })).rejects.toMatchObject({ status: 403 });
+    await setOwnHome(CODE, v); // already home: no change
+    expect(me().status).toBe("left");
+  });
+
+  it("only the organizer's กลับมา brings them back (พร้อม, arrived)", async () => {
+    const v = await join();
+    await setOwnReady(CODE, v, true);
+    await setOwnHome(CODE, v);
+    await rejoin("s1", SP1);
+    expect(me()).toMatchObject({ status: "waiting", arrived: true });
+  });
+
+  it("ไม่ไหวเลี้ยว refused while ยังไม่มา, during a started game, and in an ended ก๊วน", async () => {
+    const v = await join();
+    await expect(setOwnHome(CODE, v)).rejects.toMatchObject({ status: 400 });
+    me().status = "playing";
+    me().arrived = true;
+    tables.matches = [{ id: "m1", session_id: "s1", status: "playing", started: true, court_no: 1, match_players: [{ player_id: "p1", team: "A" }] }];
+    await expect(setOwnHome(CODE, v)).rejects.toMatchObject({ status: 400 });
+    expect(me().status).toBe("playing");
+    tables.matches = [];
+    me().status = "waiting";
+    tables.sessions[0].status = "ended";
+    await expect(setOwnHome(CODE, v)).rejects.toMatchObject({ status: 400 });
+    expect(me().status).toBe("waiting");
   });
 });
