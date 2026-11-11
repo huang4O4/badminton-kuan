@@ -87,6 +87,10 @@ export async function POST(req: Request, { params }: Ctx) {
       case "add":
         await engine.addToSession(user, id, { playerIds: b.playerIds, nickname: b.nickname, level: b.level });
         break;
+      case "add_self": {
+        const selfPlayerId = await engine.addSelf(user, id, { nickname: b.nickname, level: b.level });
+        return Response.json({ ...(await engine.stateBySessionId(id)), selfPlayerId });
+      }
       case "settings":
         await engine.updateSettings(id, b.patch ?? {});
         break;

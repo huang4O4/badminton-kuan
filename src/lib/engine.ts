@@ -531,6 +531,49 @@ export async function addToSession(user: Organizer, sessionId: string, input: { 
   await autoFill(sessionId);
 }
 
+/** The organizer's own roster player (linked by their organizer LINE id), for "ลงเล่น" on their OWN ก๊วน only. */
+export interface OrganizerSelf {
+  name: string;
+  picture: string | null;
+  playerId: string | null;
+}
+
+export async function organizerSelf(user: Organizer, session: Row): Promise<OrganizerSelf | null> {
+  if (session.organizer_id !== user.id) return null; // super admin viewing someone else's ก๊วน: not offered
+  const mine = check(await db().from("players").select("id,nickname").eq("organizer_id", user.id).eq("line_user_id", user.line_user_id).maybeSingle()) as Row | null;
+  return { name: ((mine?.nickname as string) ?? user.display_name ?? "").slice(0, 40), picture: user.picture_url, playerId: (mine?.id as string) ?? null };
+}
+
+/**
+ * ลงเล่น: the organizer adds themself to their own ก๊วน without a player login. Finds or creates their roster player
+ * (line_user_id = their organizer LINE id, so the share page recognises them later), then adds them like any organizer
+ * add (ไม่พร้อม, the level picked, no cap). Already in this ก๊วน (even removed/left): unchanged, use กลับมา as for anyone.
+ */
+export async function addSelf(user: Organizer, sessionId: string, input: { nickname?: unknown; level?: unknown }): Promise<string> {
+  const s = await getOwnedSession(user, sessionId);
+  if (s.organizer_id !== user.id) throw new HttpError(403, "ลงเล่นได้เฉพาะก๊วนของคุณเอง");
+  const nickname = String(input.nickname ?? "").trim().slice(0, 40);
+  if (!nickname) throw new HttpError(400, "กรุณาใส่ชื่อ");
+  const levels = sessionLevels(s.levels);
+  if (!isSessionLevel(levels, input.level)) throw new HttpError(400, "กรุณาเลือกระดับ");
+  const cols = "id,nickname,level,level_session_id";
+  let mine = check(await db().from("players").select(cols).eq("organizer_id", user.id).eq("line_user_id", user.line_user_id).maybeSingle()) as (RosterLevel & { nickname: string }) | null;
+  if (!mine || mine.nickname !== nickname) {
+    const taken = check(await db().from("players").select("id").eq("organizer_id", user.id).eq("nickname", nickname).maybeSingle()) as Row | null;
+    if (taken) throw new HttpError(400, "ชื่อนี้มีแล้ว");
+  }
+  if (mine) {
+    check(await db().from("players").update({ nickname, picture_url: user.picture_url }).eq("id", mine.id));
+  } else {
+    mine = check(
+      await db().from("players").insert({ organizer_id: user.id, nickname, line_user_id: user.line_user_id, line_name: user.display_name, picture_url: user.picture_url }).select(cols).single(),
+    ) as RosterLevel & { nickname: string };
+  }
+  await insertSessionPlayers(sessionId, [mine], levels, new Map([[mine.id, input.level]]));
+  await autoFill(sessionId);
+  return mine.id;
+}
+
 /** Self-join only: refuse when the ก๊วน already has SELF_JOIN_CAP players who haven't left. */
 async function assertRoomToSelfJoin(sessionId: string) {
   const members = check(await db().from("session_players").select("id").eq("session_id", sessionId).neq("status", "left")) as Row[];

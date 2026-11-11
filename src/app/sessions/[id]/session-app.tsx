@@ -12,14 +12,16 @@ import { api, bangkokToday } from "@/lib/client";
 import { notReadyLabel, onCourtLabel } from "@/lib/ready";
 import { reopenError } from "@/lib/reopen";
 import { busyHint, reservableGroups } from "@/lib/reservations";
+import type { OrganizerSelf } from "@/lib/engine";
 import type { QueueTeamView, SessionPlayerView, SessionState } from "@/lib/types";
 
 const nameOf = (st: { players: SessionPlayerView[] }, id: string) => st.players.find((p) => p.playerId === id)?.nickname ?? "?";
 
-export default function SessionApp({ initial }: { initial: SessionState }) {
+export default function SessionApp({ initial, self: initialSelf }: { initial: SessionState; self: OrganizerSelf | null }) {
   const router = useRouter();
   const [st, setSt] = useState(initial);
   const [busy, setBusy] = useState(false);
+  const [self, setSelf] = useState(initialSelf);
   const [toast, setToast] = useState("");
   const [sheet, setSheet] = useState<
     null | "settings" | "players" | "reopen" | { edit: { matchId: string; out: SessionPlayerView } } | { team: QueueTeamView | null } | { menu: SessionPlayerView }
@@ -38,7 +40,9 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
     async (body: Record<string, unknown>) => {
       setBusy(true);
       try {
-        setSt(await api<SessionState>(`/api/sessions/${sid}`, "POST", body));
+        const next = await api<SessionState & { selfPlayerId?: string }>(`/api/sessions/${sid}`, "POST", body);
+        setSt(next);
+        if (next.selfPlayerId) setSelf((m) => m && { ...m, playerId: next.selfPlayerId! });
         return true;
       } catch (e) {
         flash((e as Error).message);
@@ -108,7 +112,7 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
           <span className="pill">แก้ไข ✎</span>
         </div>
 
-        {s.status === "scheduled" && <Setup st={st} act={act} busy={busy} onLevel={setLvEdit} />}
+        {s.status === "scheduled" && <Setup st={st} act={act} busy={busy} self={self} onLevel={setLvEdit} />}
 
         {s.status !== "scheduled" && (
           <>
@@ -200,7 +204,7 @@ export default function SessionApp({ initial }: { initial: SessionState }) {
       {sheet === "reopen" && <ReopenSheet st={st} act={act} close={() => setSheet(null)} />}
       {sheet === "players" && (
         <Sheet close={() => setSheet(null)} title="จัดการผู้เล่น">
-          <Setup st={st} act={act} busy={busy} onLevel={setLvEdit} embedded />
+          <Setup st={st} act={act} busy={busy} self={self} onLevel={setLvEdit} embedded />
         </Sheet>
       )}
       {lvEdit && (
@@ -283,14 +287,23 @@ function LevelSheet({ p, levels, busy, onSave, close }: { p: SessionPlayerView; 
   );
 }
 
-function Setup({ st, act, busy, onLevel, embedded }: { st: SessionState; act: Act; busy: boolean; onLevel: (p: SessionPlayerView) => void; embedded?: boolean }) {
+function Setup({ st, act, busy, self, onLevel, embedded }: { st: SessionState; act: Act; busy: boolean; self: OrganizerSelf | null; onLevel: (p: SessionPlayerView) => void; embedded?: boolean }) {
   const [name, setName] = useState("");
   const [level, setLevel] = useState<string | null>(null);
+  const [meMode, setMeMode] = useState(false); // ลงเล่น: the organizer adds themself (linked to their LINE login)
+  // offered on the organizer's own ก๊วน while they have no row in it (a removed organizer uses กลับมา like anyone)
+  const showSelf = !!self && !(self.playerId && st.players.some((p) => p.playerId === self.playerId));
+  function setMe(on: boolean) {
+    setMeMode(on);
+    setName(on && self ? self.name : "");
+    setLevel(null);
+  }
   async function add() {
     if (!name.trim() || !level) return;
-    if (await act({ type: "add", nickname: name, level })) {
+    if (await act(meMode ? { type: "add_self", nickname: name, level } : { type: "add", nickname: name, level })) {
       setName("");
       setLevel(null);
+      setMeMode(false);
     }
   }
   const ready = st.players.filter((p) => p.status === "waiting").length;
@@ -299,9 +312,20 @@ function Setup({ st, act, busy, onLevel, embedded }: { st: SessionState; act: Ac
     <>
       <div className="card">
         <b>เพิ่มผู้เล่น</b>
-        <input className="inp" placeholder="ชื่อเล่น เช่น บอล" style={{ margin: "10px 0" }} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+        {showSelf && self && (
+          <button type="button" className={`me-row${meMode ? " on" : ""}`} disabled={busy} onClick={() => setMe(!meMode)}>
+            <Av name={self.name || "?"} src={self.picture} />
+            <b className="nm">{self.name}</b>
+            <span className="go">{meMode ? "✕ ยกเลิก" : "＋ ลงเล่น"}</span>
+          </button>
+        )}
+        {showSelf && !meMode && <div className="or">หรือเพิ่มคนอื่น</div>}
+        <div className="name-me">
+          {meMode && self && <Av name={name || "?"} src={self.picture} />}
+          <input className="inp" placeholder="ชื่อเล่น เช่น บอล" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+        </div>
         <LevelPicker levels={st.session.levels} value={level} onChange={setLevel} />
-        <button className="btn sm" style={{ marginTop: 10 }} disabled={busy || !name.trim() || !level} onClick={add}>＋ เพิ่ม</button>
+        <button className="btn sm" style={{ marginTop: 10 }} disabled={busy || !name.trim() || !level} onClick={add}>{meMode && level ? `＋ เพิ่ม · ${level}` : "＋ เพิ่ม"}</button>
       </div>
       <div className="card">
         <div className="row">

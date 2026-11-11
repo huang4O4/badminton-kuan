@@ -74,7 +74,7 @@ vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("../src/lib/db", () => ({ db: () => ({ from: query, rpc: async () => ({ data: null, error: null }) }), audit: vi.fn() }));
 
-const { addToSession, registerPlayer, setOwnReady, viewerFor } = await import("../src/lib/engine");
+const { addSelf, addToSession, organizerSelf, registerPlayer, setOwnReady, viewerFor } = await import("../src/lib/engine");
 const { FULL_ERROR, SELF_JOIN_CAP } = await import("../src/lib/join");
 
 const CODE = "abcdefghjk";
@@ -176,6 +176,62 @@ describe("ก๊วนเต็ม: self-join stops at SELF_JOIN_CAP", () => {
   it("organizer adding players is not capped", async () => {
     fill(SELF_JOIN_CAP);
     await addToSession({ id: "o1", role: "organizer" } as never, "s1", { nickname: "คนที่201", level: "ไก่แจ้" });
+    expect(sps()).toHaveLength(SELF_JOIN_CAP + 1);
+  });
+});
+
+describe("ผู้จัดลงเล่น (organizer adds themself, no player login)", () => {
+  const org = { id: "o1", line_user_id: "UO", display_name: "Jingxuan", picture_url: "pic", role: "organizer" as const, status: "active" as const };
+  const orgAccount = { lineId: "UO", name: "Jingxuan", picture: "pic" };
+
+  it("creates a LINE-linked roster player and adds them ไม่พร้อม with the picked level; the share page recognises them", async () => {
+    expect(await organizerSelf(org, tables.sessions[0])).toEqual({ name: "Jingxuan", picture: "pic", playerId: null });
+    const id = await addSelf(org, "s1", { nickname: "Jingxuan", level: "ไก่แจ้" });
+    expect(tables.players).toEqual([expect.objectContaining({ id, organizer_id: "o1", line_user_id: "UO", nickname: "Jingxuan", picture_url: "pic" })]);
+    expect(sps()).toEqual([expect.objectContaining({ session_id: "s1", player_id: id, status: "resting", level: "ไก่แจ้" })]);
+    expect((await viewerFor(CODE, orgAccount, null)).player).toMatchObject({ playerId: id, level: "ไก่แจ้" });
+    expect((await organizerSelf(org, tables.sessions[0]))?.playerId).toBe(id);
+  });
+
+  it("reuses the LINE-linked roster row (e.g. registered via the share link before), renaming it if edited", async () => {
+    tables.players = [{ id: "p9", organizer_id: "o1", nickname: "จิง", line_user_id: "UO" }];
+    expect((await organizerSelf(org, tables.sessions[0]))?.name).toBe("จิง");
+    expect(await addSelf(org, "s1", { nickname: "จิงจิง", level: "ลูกเจี๊ยบ" })).toBe("p9");
+    expect(tables.players).toHaveLength(1);
+    expect(tables.players[0].nickname).toBe("จิงจิง");
+    expect(sps()).toEqual([expect.objectContaining({ player_id: "p9", status: "resting", level: "ลูกเจี๊ยบ" })]);
+  });
+
+  it("name taken by another (unlinked) roster row: ชื่อนี้มีแล้ว, nothing created or linked", async () => {
+    tables.players = [{ id: "x1", organizer_id: "o1", nickname: "Jingxuan", line_user_id: null }];
+    await expect(addSelf(org, "s1", { nickname: "Jingxuan", level: "ไก่แจ้" })).rejects.toMatchObject({ status: 400, message: "ชื่อนี้มีแล้ว" });
+    expect(tables.players).toHaveLength(1);
+    expect(tables.players[0].line_user_id).toBeNull();
+    expect(sps()).toHaveLength(0);
+  });
+
+  it("already in this ก๊วน (incl. removed/left): unchanged, no duplicate", async () => {
+    tables.players = [{ id: "p9", organizer_id: "o1", nickname: "Jingxuan", line_user_id: "UO" }];
+    tables.session_players = [{ id: "sp9", session_id: "s1", player_id: "p9", status: "left", level: "ไก่โอ๊ค", games_played: 1, queued_at: "x", created_at: 0 }];
+    await addSelf(org, "s1", { nickname: "Jingxuan", level: "ไก่แจ้" });
+    expect(sps()).toEqual([expect.objectContaining({ id: "sp9", status: "left", level: "ไก่โอ๊ค" })]);
+  });
+
+  it("only on their own ก๊วน: super admin viewing someone else's ก๊วน is not offered and is refused", async () => {
+    const admin = { ...org, id: "a1", line_user_id: "UA", role: "super_admin" as const };
+    expect(await organizerSelf(admin, tables.sessions[0])).toBeNull();
+    await expect(addSelf(admin, "s1", { nickname: "Admin", level: "ไก่แจ้" })).rejects.toMatchObject({ status: 403 });
+    expect(tables.players ?? []).toHaveLength(0);
+  });
+
+  it("needs a level from this ก๊วน's list", async () => {
+    await expect(addSelf(org, "s1", { nickname: "Jingxuan", level: "ไก่ชน" })).rejects.toMatchObject({ status: 400 });
+    expect(tables.players ?? []).toHaveLength(0);
+  });
+
+  it("not capped at SELF_JOIN_CAP", async () => {
+    tables.session_players = Array.from({ length: SELF_JOIN_CAP }, (_, i) => ({ id: `fsp${i}`, session_id: "s1", player_id: `f${i}`, status: "resting", created_at: i }));
+    await addSelf(org, "s1", { nickname: "Jingxuan", level: "ไก่แจ้" });
     expect(sps()).toHaveLength(SELF_JOIN_CAP + 1);
   });
 });

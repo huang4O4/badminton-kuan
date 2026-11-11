@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { HttpError, requireUser } from "@/lib/auth";
-import { buildState, getOwnedSession } from "@/lib/engine";
+import { buildState, getOwnedSession, organizerSelf } from "@/lib/engine";
 import SessionApp from "./session-app";
 
 export default function SessionPage({ params }: { params: Promise<{ id: string }> }) {
@@ -23,6 +23,6 @@ async function SessionContent({ params }: { params: Promise<{ id: string }> }) {
     if (e instanceof HttpError) notFound();
     throw e;
   }
-  const state = await buildState(row);
-  return <SessionApp initial={state} />;
+  const [state, self] = await Promise.all([buildState(row), organizerSelf(user, row)]);
+  return <SessionApp initial={state} self={self} />;
 }
