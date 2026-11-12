@@ -10,6 +10,7 @@ import { computeRanking, countsForRank } from "./ranking";
 import { reopenError } from "./reopen";
 import { LEFT_ERROR, ownHomeChange, ownStatusChange, restPlan, statusAfterClose } from "./ready";
 import { FULL_ERROR, isFull, newSessionPlayerRow, registeredLevel, type RosterLevel } from "./join";
+import { grantError, isActiveHelper, isHelperAction, NOT_HELPER } from "./helper";
 import { canEndMatch, SHARE_CODE_RE, type LineProfile } from "./player-flow";
 import { moveTeam, pickNext, queuedIds, teamIsReady, type QueueTeam } from "./team-queue";
 import type { CourtView, FinishedGame, QueueTeamView, RankEntry, SessionInfo, SessionPlayerView, SessionState, Viewer } from "./types";
@@ -39,7 +40,7 @@ async function loadPlayers(sessionId: string): Promise<SessionPlayerView[]> {
   const [res, levels] = await Promise.all([
     db()
       .from("session_players")
-      .select("id,player_id,level,status,games_played,arrived,queued_at,players(nickname,picture_url)")
+      .select("id,player_id,level,status,games_played,arrived,helper,queued_at,players(nickname,picture_url,line_user_id)")
       .eq("session_id", sessionId)
       .order("created_at"),
     loadLevels(sessionId),
@@ -55,6 +56,8 @@ async function loadPlayers(sessionId: string): Promise<SessionPlayerView[]> {
     status: r.status as SessionPlayerView["status"],
     gamesPlayed: r.games_played as number,
     arrived: r.arrived === true,
+    helper: r.helper === true,
+    lineLinked: !!(r.players as Row | null)?.line_user_id,
     queuedAt: r.queued_at as string,
     queuedTeam: null,
   }));
@@ -800,3 +803,65 @@ export async function setOwnHome(code: string, viewer: Pick<Viewer, "player">) {
   await setResting(sid, sp!.id, true);
   await setSPIf(sp!.id, ["resting"], { status: "left" });
 }
+
+/** Court actions shared by the organizer page and the helper page (see HELPER_ACTIONS). false = not a court action. */
+export async function runCourtAction(id: string, b: Record<string, unknown>): Promise<boolean> {
+  if (!isHelperAction(b.type)) return false;
+  switch (b.type) {
+    case "fill":
+      await fillCourts(id);
+      break;
+    case "end_match":
+      await endMatch(id, String(b.matchId), b.winner);
+      break;
+    case "set_winner":
+      await setWinner(id, String(b.matchId), b.winner);
+      break;
+    case "deal":
+      await dealCourt(id, Number(b.court));
+      break;
+    case "start_game":
+      await startGame(id, String(b.matchId));
+      break;
+    case "cancel_game":
+      await cancelGame(id, String(b.matchId));
+      break;
+    case "team_save":
+      await saveTeam(id, b.teamId ? String(b.teamId) : null, b.playerIds);
+      break;
+    case "team_move":
+      await moveQueueTeam(id, String(b.teamId), Number(b.dir));
+      break;
+    case "team_delete":
+      await deleteQueueTeam(id, String(b.teamId));
+      break;
+    case "swap":
+      await swapPlayer(id, String(b.matchId), String(b.outPlayerId), String(b.inPlayerId));
+      break;
+  }
+  return true;
+}
+
+/** Organizer: turn 🛠 ผู้ช่วย on / off for a member of this ก๊วน (LINE-linked, not gone home). */
+export async function setHelper(sessionId: string, spId: string, on: boolean) {
+  const p = (await loadPlayers(sessionId)).find((x) => x.id === spId);
+  const err = grantError(p, on);
+  if (err) throw new HttpError(p ? 400 : 404, err);
+  await setSP(spId, { helper: on });
+}
+
+/**
+ * /s/[code]/manage: the session a logged-in LINE player may run as 🛠 ผู้ช่วย. Checked on every request: logged in,
+ * in this ก๊วน's roster, in this ก๊วน, not left, helper flag on.
+ */
+export async function helperSession(code: string, account: LineProfile | null): Promise<Row> {
+  if (!account) throw new HttpError(401, "กรุณาเข้า LINE");
+  if (!SHARE_CODE_RE.test(code)) throw new HttpError(404, "ไม่พบก๊วน");
+  const s = check(await db().from("sessions").select(SESSION_COLS).eq("share_code", code).maybeSingle()) as Row | null;
+  if (!s) throw new HttpError(404, "ไม่พบก๊วน");
+  const p = check(await db().from("players").select("id").eq("organizer_id", s.organizer_id as string).eq("line_user_id", account.lineId).maybeSingle()) as Row | null;
+  const sp = p ? (check(await db().from("session_players").select("status,helper").eq("session_id", s.id as string).eq("player_id", p.id as string).maybeSingle()) as { status: string; helper: boolean } | null) : null;
+  if (!isActiveHelper(sp)) throw new HttpError(403, NOT_HELPER);
+  return s;
+}
+

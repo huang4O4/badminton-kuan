@@ -15,6 +15,10 @@ export interface SessionPlayerView {
   gamesPlayed: number;
   /** pressed พร้อม since the ก๊วน was last opened: ไม่พร้อม shows 😴 พัก, else ยังไม่มา */
   arrived: boolean;
+  /** 🛠 ผู้ช่วย: may run this ก๊วน's courts from /s/[code]/manage */
+  helper: boolean;
+  /** registered with LINE (can sign in on the share page), so can be made a helper */
+  lineLinked: boolean;
   queuedAt: string;
   /** id of the waiting team ("ทีมถัดไป") this player is lined up in, if any */
   queuedTeam: string | null;

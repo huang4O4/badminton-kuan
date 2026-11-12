@@ -373,3 +373,15 @@ button.stat-pill { cursor: pointer; }
 .stat-pill.home { background: #eef2ff; color: #3730a3; border-color: #c7d2fe; }
 .seg .home { color: #3730a3; }
 .ready-card .btn.ok-one { margin-top: 12px; background: #16a34a; }
+
+/* 🛠 ผู้ช่วย (helper) */
+.helper-tag { font: 700 10px var(--font-kanit), "Kanit", sans-serif; color: #7c2d12; background: #ffedd5; border: 1px solid #fdba74; border-radius: 4px; padding: 1px 6px; margin-left: 6px; white-space: nowrap; vertical-align: middle; }
+.nm-btn { flex: 1; min-width: 0; background: none; border: 0; padding: 0; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.helper-tgl { display: flex; align-items: center; gap: 12px; width: 100%; border: 1.5px solid var(--line); border-radius: 10px; padding: 12px; background: #fff; margin: 6px 0 10px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.helper-tgl .t { flex: 1; }
+.helper-tgl .t b { display: block; font-size: 15px; }
+.ok-list, .no-list { font-size: 13px; margin: 4px 0 10px; padding-left: 18px; line-height: 1.7; }
+.ok-list li::marker { content: "✓ "; color: #16a34a; }
+.no-list li::marker { content: "✕ "; color: #b8322a; }
+.helper-link { display: block; margin-top: 10px; background: #ffedd5; border: 1.5px solid #fdba74; color: #7c2d12; border-radius: 8px; padding: 11px; text-align: center; font: 700 15px var(--font-kanit), "Kanit", sans-serif; text-decoration: none; }
+.helper-band { background: #ffedd5; border-bottom: 1.5px solid #fdba74; color: #7c2d12; font: 700 12px var(--font-kanit), "Kanit", sans-serif; padding: 6px 14px; }

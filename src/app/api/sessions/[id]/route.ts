@@ -22,8 +22,12 @@ export async function POST(req: Request, { params }: Ctx) {
     const { id } = await params;
     const s = await engine.getOwnedSession(user, id);
     const b = await req.json();
-    if (s.status === "ended" && !["reopen", "settings"].includes(b.type)) throw new HttpError(400, "ก๊วนนี้จบแล้ว");
+    if (s.status === "ended" && !["reopen", "settings", "helper"].includes(b.type)) throw new HttpError(400, "ก๊วนนี้จบแล้ว");
+    if (await engine.runCourtAction(id, b)) return Response.json(await engine.stateBySessionId(id));
     switch (b.type) {
+      case "helper":
+        await engine.setHelper(id, String(b.spId), Boolean(b.on));
+        break;
       case "start":
         await engine.startSession(id);
         await audit(user, "session_start", id);
@@ -36,41 +40,11 @@ export async function POST(req: Request, { params }: Ctx) {
         if (s.status !== "ended") throw new HttpError(400, "ก๊วนนี้ยังไม่จบ");
         await engine.reopenSession(id, { play_date: b.play_date, start_time: b.start_time, end_time: b.end_time });
         break;
-      case "fill":
-        await engine.fillCourts(id);
-        break;
-      case "end_match":
-        await engine.endMatch(id, String(b.matchId), b.winner);
-        break;
-      case "set_winner":
-        await engine.setWinner(id, String(b.matchId), b.winner);
-        break;
       case "rank_reset":
         await engine.resetRank(id);
         break;
-      case "deal":
-        await engine.dealCourt(id, Number(b.court));
-        break;
-      case "start_game":
-        await engine.startGame(id, String(b.matchId));
-        break;
-      case "cancel_game":
-        await engine.cancelGame(id, String(b.matchId));
-        break;
       case "auto_start":
         await engine.setAutoStart(id, Boolean(b.on));
-        break;
-      case "team_save":
-        await engine.saveTeam(id, b.teamId ? String(b.teamId) : null, b.playerIds);
-        break;
-      case "team_move":
-        await engine.moveQueueTeam(id, String(b.teamId), Number(b.dir));
-        break;
-      case "team_delete":
-        await engine.deleteQueueTeam(id, String(b.teamId));
-        break;
-      case "swap":
-        await engine.swapPlayer(id, String(b.matchId), String(b.outPlayerId), String(b.inPlayerId));
         break;
       case "rest":
         await engine.setResting(id, String(b.spId), Boolean(b.resting));

@@ -233,10 +233,11 @@ function MeBar({ st, name, picture, playerId, code, busy, onReady, onHome }: { s
       <div className="who">
         <Av name={name} src={picture} size="md" />
         <a href={`/profile?from=${code}`} style={{ flex: 1, minWidth: 0, color: "inherit", textDecoration: "none" }}>
-          <b>{name}</b><span className="mut">{where}</span>
+          <b>{name}{sp?.helper && inSession && <span className="helper-tag">🛠 ผู้ช่วย</span>}</b><span className="mut">{where}</span>
         </a>
         {sp && <span className={`stat-pill ${pill.c}`}><span className="d" />{pill.t}</span>}
       </div>
+      {sp?.helper && inSession && <a className="helper-link" href={`/s/${code}/manage`}>🛠 จัดการคอร์ท</a>}
       {!home && notArrived && (
         <>
           <button type="button" className="btn ok-one" disabled={busy} onClick={() => onReady(true)}>✓ พร้อมเล่น</button>

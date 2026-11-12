@@ -17,7 +17,11 @@ import type { QueueTeamView, SessionPlayerView, SessionState } from "@/lib/types
 
 const nameOf = (st: { players: SessionPlayerView[] }, id: string) => st.players.find((p) => p.playerId === id)?.nickname ?? "?";
 
-export default function SessionApp({ initial, self: initialSelf }: { initial: SessionState; self: OrganizerSelf | null }) {
+/**
+ * Organizer page. With `helperCode` it is the 🛠 ผู้ช่วย page (/s/[code]/manage): court / queue / team screens only,
+ * talking to /api/public/[code]/manage (court actions; the server re-checks helper rights on every request).
+ */
+export default function SessionApp({ initial, self: initialSelf, helperCode }: { initial: SessionState; self: OrganizerSelf | null; helperCode?: string }) {
   const router = useRouter();
   const [st, setSt] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -30,6 +34,8 @@ export default function SessionApp({ initial, self: initialSelf }: { initial: Se
   const [tab, setTab] = useState<Tab>("queue");
   const s = st.session;
   const sid = s.id;
+  const helper = !!helperCode;
+  const apiUrl = helper ? `/api/public/${helperCode}/manage` : `/api/sessions/${sid}`;
 
   const flash = (m: string) => {
     setToast(m);
@@ -40,7 +46,7 @@ export default function SessionApp({ initial, self: initialSelf }: { initial: Se
     async (body: Record<string, unknown>) => {
       setBusy(true);
       try {
-        const next = await api<SessionState & { selfPlayerId?: string }>(`/api/sessions/${sid}`, "POST", body);
+        const next = await api<SessionState & { selfPlayerId?: string }>(apiUrl, "POST", body);
         setSt(next);
         if (next.selfPlayerId) setSelf((m) => m && { ...m, playerId: next.selfPlayerId! });
         return true;
@@ -51,7 +57,7 @@ export default function SessionApp({ initial, self: initialSelf }: { initial: Se
         setBusy(false);
       }
     },
-    [sid],
+    [apiUrl],
   );
 
   // light polling so a second device stays in sync
@@ -60,11 +66,11 @@ export default function SessionApp({ initial, self: initialSelf }: { initial: Se
     const t = setInterval(async () => {
       if (document.hidden) return;
       try {
-        setSt(await api<SessionState>(`/api/sessions/${sid}`, "GET"));
+        setSt(await api<SessionState>(apiUrl, "GET"));
       } catch {}
     }, 5000); // share-link viewers can end games too, so keep this fresh
     return () => clearInterval(t);
-  }, [sid, s.status]);
+  }, [apiUrl, s.status]);
 
   const shareUrl = typeof window !== "undefined" ? `${window.location.origin}/s/${s.share_code}` : `/s/${s.share_code}`;
   async function share() {
@@ -82,16 +88,17 @@ export default function SessionApp({ initial, self: initialSelf }: { initial: Se
 
   return (
     <LevelsProvider levels={s.levels}>
+      {helper && <div className="helper-band">🛠 โหมดผู้ช่วย · จัดคอร์ทได้ · ลบ/ตั้งค่าก๊วนไม่ได้</div>}
       <div className="top" style={{ paddingBottom: 14 }}>
         <div className="row">
           <div style={{ minWidth: 0 }}>
-            <p><Link href="/home">←</Link> {s.status === "live" ? <span className="live-pill"><span className="dot" />กำลังเล่น · {active.length} คน</span> : s.status === "ended" ? "จบแล้ว" : "ตั้งค่าก๊วน"}</p>
+            <p><Link href={helper ? `/s/${helperCode}` : "/home"}>←</Link> {s.status === "live" ? <span className="live-pill"><span className="dot" />กำลังเล่น · {active.length} คน</span> : s.status === "ended" ? "จบแล้ว" : "ตั้งค่าก๊วน"}</p>
             <h1>{s.name}</h1>
             <p>{[s.location, `${thaiDate(s.play_date)} ${timeRange(s.start_time, s.end_time)}`].filter(Boolean).join(" · ")}</p>
           </div>
-          <button className="pill" style={{ background: "#fff", padding: "8px 12px" }} onClick={share}>🔗 แชร์ลิงก์</button>
+          {!helper && <button className="pill" style={{ background: "#fff", padding: "8px 12px" }} onClick={share}>🔗 แชร์ลิงก์</button>}
         </div>
-        {s.status === "live" && (
+        {s.status === "live" && !helper && (
           <button className="tog" disabled={busy} onClick={() => act({ type: "auto_start", on: !s.auto_start })} aria-pressed={s.auto_start}>
             เริ่มเกมอัตโนมัติ <span className={`sw${s.auto_start ? " on" : ""}`} /> {s.auto_start ? "เปิด" : "ปิด"}
           </button>
@@ -101,18 +108,19 @@ export default function SessionApp({ initial, self: initialSelf }: { initial: Se
       <div className="wrap" style={{ paddingTop: 10 }}>
         {s.status !== "scheduled" && <Tabs tab={tab} onTab={setTab} />}
         {s.status !== "scheduled" && tab === "rank" && (
-          <RankTab st={st} busy={busy} onFixWinner={(matchId, winner) => act({ type: "set_winner", matchId, winner })} onResetRank={() => act({ type: "rank_reset" })} />
+          <RankTab st={st} busy={busy} onFixWinner={(matchId, winner) => act({ type: "set_winner", matchId, winner })} onResetRank={helper ? undefined : () => act({ type: "rank_reset" })} />
         )}
         {(s.status === "scheduled" || tab === "queue") && (<>
-        <div className="card row" onClick={() => setSheet("settings")} style={{ cursor: "pointer" }}>
+        <div className="card row" onClick={helper ? undefined : () => setSheet("settings")} style={{ cursor: helper ? "default" : "pointer" }}>
           <div>
             <b>ค่าใช้จ่าย คนละ {baht(st.perPerson)} บาท</b>
             <p className="mut">ราคารวม {baht(Number(s.total_price))} ÷ {st.headcount} คน · คอร์ท {s.court_numbers.join(", ")}</p>
           </div>
-          <span className="pill">แก้ไข ✎</span>
+          {!helper && <span className="pill">แก้ไข ✎</span>}
         </div>
 
-        {s.status === "scheduled" && <Setup st={st} act={act} busy={busy} self={self} onLevel={setLvEdit} />}
+        {s.status === "scheduled" && helper && <div className="card"><b>ยังไม่เริ่มก๊วน</b><p className="mut">ผู้จัดเริ่มก๊วนแล้ว ค่อยจัดคอร์ทได้</p></div>}
+        {s.status === "scheduled" && !helper && <Setup st={st} act={act} busy={busy} self={self} onLevel={setLvEdit} />}
 
         {s.status !== "scheduled" && (
           <>
@@ -160,7 +168,7 @@ export default function SessionApp({ initial, self: initialSelf }: { initial: Se
                   onDelete={(t) => confirm(`ลบทีมถัดไป #${t.no}? (คนกลับไปอยู่ในคิวปกติ)`) && act({ type: "team_delete", teamId: t.id })}
                 />
                 <div className="h">คิวผู้เล่น</div>
-                <QueueCard queue={st.queue} onMenu={(p) => setSheet({ menu: p })} />
+                <QueueCard queue={st.queue} onMenu={helper ? undefined : (p) => setSheet({ menu: p })} />
               </>
             )}
 
@@ -171,15 +179,15 @@ export default function SessionApp({ initial, self: initialSelf }: { initial: Se
                   <div className="q" key={p.id}>
                     <Lv level={p.level} /><span style={{ flex: 1 }}>{p.nickname}</span>
                     <span className="tagnr">{notReadyLabel(p.arrived)}</span>
-                    <button className="pill" disabled={busy} onClick={() => act({ type: "rest", spId: p.id, resting: false })}>✓ พร้อม</button>
+                    {!helper && <button className="pill" disabled={busy} onClick={() => act({ type: "rest", spId: p.id, resting: false })}>✓ พร้อม</button>}
                   </div>
                 ))}
               </div>
             )}
 
             <GamesCard players={st.players} />
-            <button className="btn ghost" style={{ marginBottom: 12 }} onClick={() => setSheet("players")}>👥 จัดการผู้เล่น / เพิ่มคน</button>
-            {s.status === "live" ? (
+            {!helper && <button className="btn ghost" style={{ marginBottom: 12 }} onClick={() => setSheet("players")}>👥 จัดการผู้เล่น / เพิ่มคน</button>}
+            {helper ? null : s.status === "live" ? (
               <button className="btn red" disabled={busy} onClick={() => confirm("จบก๊วนวันนี้? เกมที่เล่นอยู่จะถูกนับว่าจบ") && act({ type: "end_session" })}>ปิดก๊วน</button>
             ) : (
               <button className="btn" disabled={busy} onClick={() => setSheet("reopen")}>เปิดก๊วนอีกครั้ง</button>
@@ -187,7 +195,7 @@ export default function SessionApp({ initial, self: initialSelf }: { initial: Se
             <p className="mut" style={{ textAlign: "center", marginTop: 10 }}>เล่นไปแล้ว {st.gamesFinished} เกม</p>
           </>
         )}
-        <button
+        {!helper && <button
           className="btn sm"
           style={{ background: "none", color: "#c44", marginTop: 12 }}
           onClick={async () => {
@@ -196,7 +204,7 @@ export default function SessionApp({ initial, self: initialSelf }: { initial: Se
           }}
         >
           ลบก๊วนนี้
-        </button>
+        </button>}
         </>)}
       </div>
 
@@ -246,7 +254,7 @@ export default function SessionApp({ initial, self: initialSelf }: { initial: Se
         />
       )}
       {toast && <div className="toast">{toast}</div>}
-      <BottomNav active="live" liveHref={`/sessions/${sid}`} />
+      {!helper && <BottomNav active="live" liveHref={`/sessions/${sid}`} />}
     </LevelsProvider>
   );
 }
@@ -290,6 +298,8 @@ function LevelSheet({ p, levels, busy, onSave, close }: { p: SessionPlayerView; 
 function Setup({ st, act, busy, self, onLevel, embedded }: { st: SessionState; act: Act; busy: boolean; self: OrganizerSelf | null; onLevel: (p: SessionPlayerView) => void; embedded?: boolean }) {
   const [name, setName] = useState("");
   const [level, setLevel] = useState<string | null>(null);
+  const [grantId, setGrantId] = useState<string | null>(null); // 🛠 ผู้ช่วย sheet for this session player
+  const grantP = grantId ? st.players.find((p) => p.id === grantId) ?? null : null;
   const [meMode, setMeMode] = useState(false); // ลงเล่น: the organizer adds themself (linked to their LINE login)
   // offered on the organizer's own ก๊วน while they have no row in it (a removed organizer uses กลับมา like anyone)
   const showSelf = !!self && !(self.playerId && st.players.some((p) => p.playerId === self.playerId));
@@ -332,12 +342,16 @@ function Setup({ st, act, busy, self, onLevel, embedded }: { st: SessionState; a
           <b>รายชื่อในก๊วน ({st.players.length})</b>
           <span className="mut">พร้อม {ready} · ไม่พร้อม {notReady}</span>
         </div>
-        <p className="mut" style={{ marginTop: 4 }}>แตะป้ายระดับเพื่อเปลี่ยนระดับ · แตะสถานะเพื่อสลับ พร้อม/ไม่พร้อม</p>
+        <p className="mut" style={{ marginTop: 4 }}>แตะป้ายระดับเพื่อเปลี่ยนระดับ · แตะสถานะเพื่อสลับ พร้อม/ไม่พร้อม · แตะชื่อเพื่อให้สิทธิ์ผู้ช่วย</p>
         {st.players.map((p) => (
           <div className="q" key={p.id} style={p.status === "left" ? { opacity: 0.5 } : undefined}>
             <Av name={p.nickname} src={p.pictureUrl} />
             <button style={{ background: "none", border: 0 }} disabled={busy} onClick={() => onLevel(p)} aria-label={`เปลี่ยนระดับ ${p.nickname}`}><Lv level={p.level} /></button>
-            <span style={{ flex: 1 }}>{p.nickname}</span>
+            {p.lineLinked && p.status !== "left" ? (
+              <button type="button" className="nm-btn" disabled={busy} onClick={() => setGrantId(p.id)}>{p.nickname}{p.helper && <span className="helper-tag">🛠 ผู้ช่วย</span>}</button>
+            ) : (
+              <span style={{ flex: 1 }}>{p.nickname}</span>
+            )}
             {p.status === "waiting" || p.status === "resting" ? (
               <button type="button" className={`stat-pill ${p.status === "waiting" ? "ok" : "no"}`} disabled={busy} onClick={() => act({ type: "rest", spId: p.id, resting: p.status === "waiting" })}>
                 <span className="d" />{p.status === "waiting" ? "พร้อม" : notReadyLabel(p.arrived)}
@@ -355,12 +369,35 @@ function Setup({ st, act, busy, self, onLevel, embedded }: { st: SessionState; a
           </div>
         ))}
       </div>
+      {grantP && <HelperSheet p={grantP} busy={busy} act={act} close={() => setGrantId(null)} />}
       {!embedded && (
         <button className="btn" disabled={busy || st.players.length < 4} onClick={() => act({ type: "start" })}>
           {st.players.length < 4 ? "ต้องมีผู้เล่นอย่างน้อย 4 คน" : "เริ่มก๊วน 🏸"}
         </button>
       )}
     </>
+  );
+}
+
+/** 🛠 ผู้ช่วยผู้จัด: let a LINE-linked member run this ก๊วน's courts from the share page (/s/[code]/manage). */
+function HelperSheet({ p, busy, act, close }: { p: SessionPlayerView; busy: boolean; act: Act; close: () => void }) {
+  return (
+    <div className="sheet-bg" onClick={close}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="grab" />
+        <h2 className="sheet-h">{p.nickname}</h2>
+        <p className="sheet-sub">เข้า LINE แล้ว · ใช้สิทธิ์ได้ทันทีที่หน้าแชร์</p>
+        <button type="button" className="helper-tgl" disabled={busy} aria-pressed={p.helper} onClick={() => act({ type: "helper", spId: p.id, on: !p.helper })}>
+          <span className="t"><b>🛠 ผู้ช่วยผู้จัด</b><span className="mut">ช่วยจัดคอร์ทในก๊วนนี้</span></span>
+          <span className={`sw${p.helper ? " on" : ""}`} />
+        </button>
+        <p className="mut" style={{ margin: 0 }}>ทำได้</p>
+        <ul className="ok-list"><li>เริ่มเกม · จบเกม · เลือกทีมที่ชนะ</li><li>จัดทีมรอ · สลับคน · ลงคอร์ท</li></ul>
+        <p className="mut" style={{ margin: 0 }}>ทำไม่ได้</p>
+        <ul className="no-list"><li>ลบก๊วน · ปิด/เปิดก๊วน · ตั้งค่าก๊วน</li><li>เพิ่ม/ลบผู้เล่น · เปลี่ยนระดับ · ให้สิทธิ์คนอื่น</li></ul>
+        <button className="btn ghost" onClick={close}>ปิด</button>
+      </div>
+    </div>
   );
 }
 

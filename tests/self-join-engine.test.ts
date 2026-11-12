@@ -72,8 +72,12 @@ function query(table: string) {
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
+let playerAccount: { lineId: string; name: string | null; picture: string | null } | null = null;
+vi.mock("../src/lib/player-auth", () => ({ getPlayerAccount: async () => playerAccount }));
 vi.mock("../src/lib/db", () => ({ db: () => ({ from: query, rpc: async () => ({ data: null, error: null }) }), audit: vi.fn() }));
 
+const { helperSession, runCourtAction, setHelper } = await import("../src/lib/engine");
+const manageRoute = await import("../src/app/api/public/[code]/manage/route");
 const { addSelf, addToSession, organizerSelf, registerPlayer, rejoin, reopenSession, setOwnHome, setOwnReady, startSession, viewerFor } = await import("../src/lib/engine");
 const { FULL_ERROR, SELF_JOIN_CAP } = await import("../src/lib/join");
 
@@ -302,3 +306,72 @@ describe("ยังไม่มา / พัก / กลับบ้าน (arriv
     expect(me().status).toBe("waiting");
   });
 });
+
+describe("🛠 ผู้ช่วย (helper) per ก๊วน", () => {
+  const T1 = "00000000-0000-4000-8000-0000000000t1".replace("t1", "a1");
+  const setup = (helper: boolean, status = "waiting", line: string | null = "U1") => {
+    tables.players = [{ id: "p1", organizer_id: "o1", nickname: "ทอม", line_user_id: line }];
+    tables.session_players = [{ id: "sp1", session_id: "s1", player_id: "p1", status, helper, arrived: true, games_played: 0, queued_at: "x", created_at: 0 }];
+    tables.queue_teams = [{ id: T1, session_id: "s1", position: 1, queue_team_players: [] }];
+  };
+  const post = (body: unknown) => manageRoute.POST(new Request("http://x/api", { method: "POST", body: JSON.stringify(body) }), { params: Promise.resolve({ code: CODE }) });
+
+  it("organizer grants / revokes; only LINE-linked members still in the ก๊วน", async () => {
+    setup(false);
+    await setHelper("s1", "sp1", true);
+    expect(sps()[0].helper).toBe(true);
+    await setHelper("s1", "sp1", false);
+    expect(sps()[0].helper).toBe(false);
+    setup(false, "waiting", null);
+    await expect(setHelper("s1", "sp1", true)).rejects.toMatchObject({ status: 400 });
+    setup(false, "left");
+    await expect(setHelper("s1", "sp1", true)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("helper rights checked: logged in, in this ก๊วน, not left, flag on", async () => {
+    setup(true);
+    expect((await helperSession(CODE, account)).id).toBe("s1");
+    await expect(helperSession(CODE, null)).rejects.toMatchObject({ status: 401 });
+    await expect(helperSession(CODE, { ...account, lineId: "U2" })).rejects.toMatchObject({ status: 403 });
+    setup(false);
+    await expect(helperSession(CODE, account)).rejects.toMatchObject({ status: 403 });
+    setup(true, "left");
+    await expect(helperSession(CODE, account)).rejects.toMatchObject({ status: 403 });
+    setup(true);
+    tables.session_players = [];
+    await expect(helperSession(CODE, account)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("non-court actions are not run by the shared court-action path", async () => {
+    setup(true);
+    for (const type of ["settings", "end_session", "remove", "rest", "level", "auto_start", "rank_reset", "helper", "add"]) expect(await runCourtAction("s1", { type })).toBe(false);
+    expect(await runCourtAction("s1", { type: "team_delete", teamId: T1 })).toBe(true);
+  });
+
+  it("manage API: forbidden actions 403 and change nothing; not a helper 403; court action runs", async () => {
+    setup(true);
+    playerAccount = account;
+    let r = await post({ type: "end_session" });
+    expect(r.status).toBe(403);
+    r = await post({ type: "rest", spId: "sp1", resting: true });
+    expect(r.status).toBe(403);
+    expect(sps()[0].status).toBe("waiting");
+    expect(tables.sessions[0].status).toBe("live");
+    sps()[0].helper = false;
+    r = await post({ type: "team_delete", teamId: T1 });
+    expect(r.status).toBe(403);
+    expect(tables.queue_teams).toHaveLength(1);
+    playerAccount = null;
+    r = await post({ type: "team_delete", teamId: T1 });
+    expect(r.status).toBe(401);
+    sps()[0].helper = true;
+    playerAccount = account;
+    r = await post({ type: "team_delete", teamId: T1 });
+    expect(r.status).toBe(200);
+    expect(tables.queue_teams).toHaveLength(0);
+    expect((await r.json()).session.id).toBe("");
+    tables.sessions[0].status = "ended";
+    expect((await post({ type: "fill" })).status).toBe(400);
+  });
+});
+

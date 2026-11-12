@@ -63,7 +63,7 @@ describe("waiting teams (ทีมรอ) per court", () => {
 });
 
 describe("confirm text: who comes in next", () => {
-  const sp = (id: string, nickname: string): SessionPlayerView => ({ id: `sp-${id}`, playerId: id, nickname, pictureUrl: null, level: "ไก่โอ๊ค", points: 2, status: "waiting", gamesPlayed: 0, arrived: true, queuedAt: "2026-11-04T10:00:00Z", queuedTeam: null });
+  const sp = (id: string, nickname: string): SessionPlayerView => ({ id: `sp-${id}`, playerId: id, nickname, pictureUrl: null, level: "ไก่โอ๊ค", points: 2, status: "waiting", gamesPlayed: 0, arrived: true, helper: false, lineLinked: false, queuedAt: "2026-11-04T10:00:00Z", queuedTeam: null });
   const players = [sp("a", "เมย์"), sp("b", "แบงค์"), sp("c", "ปุ้ย"), sp("d", "โอ๊ต")];
   const court: CourtView = { courtNo: 3, label: 3, match: null };
   const team = (over: Partial<QueueTeamView>): QueueTeamView => ({ id: "t1", no: 1, teamA: [players[0], players[1]], teamB: [players[2]], busy: [], ready: true, ...over });
