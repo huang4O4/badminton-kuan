@@ -116,6 +116,22 @@ export interface SessionState {
   rank: { ranked: RankEntry[]; unranked: RankEntry[] };
   history: FinishedGame[];
   serverTime: string;
+  /** super_admin only: LINE notification usage for this month + this ก๊วน's friend count (null/absent otherwise) */
+  lineAdmin?: LineAdmin | null;
+}
+
+/** LINE turn-notification status for the super_admin panel. */
+export interface LineAdmin {
+  /** pushes counted this month (own counter, may include unrefunded failures) */
+  sent: number;
+  /** monthly cap (LINE_MONTHLY_LIMIT or the default) */
+  limit: number;
+  /** LINE answered "monthly limit reached": no more sends this month */
+  exhausted: boolean;
+  /** players in this ก๊วน (not left) who are friends of the OA */
+  friends: number;
+  /** players in this ก๊วน (not left) */
+  players: number;
 }
 
 /** Who is looking at the share page. */
