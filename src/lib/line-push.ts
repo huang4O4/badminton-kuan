@@ -28,6 +28,11 @@ export function classifyPush(status: number, body: unknown): PushResult {
   return "failed";
 }
 
+/** Error class name only: fetch error messages can echo header values (the token). */
+function errName(e: unknown): string {
+  return e instanceof Error ? e.name : "error";
+}
+
 export async function pushText(to: string, text: string): Promise<PushResult> {
   try {
     const res = await fetch(`${API}/v2/bot/message/push`, {
@@ -40,6 +45,7 @@ export async function pushText(to: string, text: string): Promise<PushResult> {
       signal: AbortSignal.timeout(LINE_TIMEOUT_MS),
     });
     const body = res.ok ? null : await res.json().catch(() => null);
+    if (res.ok) await res.body?.cancel().catch(() => undefined);
     const result = classifyPush(res.status, body);
     if (result !== "sent") {
       const message = (body as { message?: unknown } | null)?.message ?? "";
@@ -47,7 +53,7 @@ export async function pushText(to: string, text: string): Promise<PushResult> {
     }
     return result;
   } catch (e) {
-    console.error(`[line] push failed ${e instanceof Error ? e.message : "error"}`);
+    console.error(`[line] push failed ${errName(e)}`);
     return "failed";
   }
 }
@@ -57,7 +63,10 @@ async function getJson(path: string, token: string | null): Promise<unknown | nu
     headers: { Authorization: `Bearer ${token ?? ""}` },
     signal: AbortSignal.timeout(LINE_TIMEOUT_MS),
   });
-  if (!res.ok) return null;
+  if (!res.ok) {
+    console.error(`[line] GET ${path} failed ${res.status}`);
+    return null;
+  }
   return res.json().catch(() => null);
 }
 
@@ -73,7 +82,8 @@ export async function getLineUsage(): Promise<{ limit: number | null; used: numb
     if (!q || !c || typeof c.totalUsage !== "number") return null;
     const limit = q.type === "limited" && typeof q.value === "number" ? q.value : null;
     return { limit, used: c.totalUsage };
-  } catch {
+  } catch (e) {
+    console.error(`[line] usage failed ${errName(e)}`);
     return null;
   }
 }
@@ -84,7 +94,8 @@ export async function getFriendFlag(accessToken: string): Promise<boolean | null
       | { friendFlag?: unknown }
       | null;
     return body ? body.friendFlag === true : null;
-  } catch {
+  } catch (e) {
+    console.error(`[line] friendship failed ${errName(e)}`);
     return null;
   }
 }

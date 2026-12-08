@@ -34,7 +34,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 
-type Init = { method: string; headers: Record<string, string>; body: string };
+type Init = { method: string; headers: Record<string, string>; body: string; signal: AbortSignal };
 function call(i: number): [string, Init] {
   return fetchMock.mock.calls[i] as unknown as [string, Init];
 }
@@ -47,6 +47,7 @@ describe("line-push", () => {
     expect(url).toBe("https://api.line.me/v2/bot/message/push");
     expect(init.method).toBe("POST");
     expect(init.headers.Authorization).toBe("Bearer tok");
+    expect(init.signal).toBeInstanceOf(AbortSignal);
     expect(JSON.parse(init.body)).toEqual({ to: "U1", messages: [{ type: "text", text: "hi" }] });
   });
   it("monthly limit -> quota; rate limit / 4xx / network -> failed", async () => {
@@ -90,5 +91,42 @@ describe("line-push", () => {
     expect(lineMonthlyLimit()).toBe(290);
     process.env.LINE_MONTHLY_LIMIT = "200";
     expect(lineMonthlyLimit()).toBe(200);
+  });
+
+  describe("logging", () => {
+    it("never logs fetch error messages (token leak)", async () => {
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      fetchMock.mockRejectedValueOnce(new TypeError('"Bearer tok-secret" is an invalid header value'));
+      expect(await pushText("U1", "hi")).toBe("failed");
+      expect(spy).toHaveBeenCalled();
+      for (const call of spy.mock.calls) {
+        expect(call.map(String).join(" ")).not.toContain("tok-secret");
+      }
+      expect(String(spy.mock.calls[0][0])).toContain("[line] push failed TypeError");
+      spy.mockRestore();
+    });
+    it("logs HTTP failures of GET calls with [line] prefix, without token", async () => {
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      respond("/v2/bot/message/quota/consumption", 200, { totalUsage: 1 });
+      respond("/v2/bot/message/quota", 500, {});
+      expect(await getLineUsage()).toBeNull();
+      const logged = spy.mock.calls.map((c) => c.map(String).join(" "));
+      expect(logged).toContain("[line] GET /v2/bot/message/quota failed 500");
+      expect(logged.join(" ")).not.toContain("tok");
+      spy.mockRestore();
+    });
+    it("logs usage/friendship exceptions with [line] prefix and error name", async () => {
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      fetchMock.mockRejectedValueOnce(new TypeError("bearer at-secret"));
+      fetchMock.mockRejectedValueOnce(new TypeError("bearer at-secret"));
+      expect(await getLineUsage()).toBeNull();
+      fetchMock.mockRejectedValueOnce(new TypeError("bearer at-secret"));
+      expect(await getFriendFlag("at-secret")).toBeNull();
+      const logged = spy.mock.calls.map((c) => c.map(String).join(" "));
+      expect(logged).toContain("[line] usage failed TypeError");
+      expect(logged).toContain("[line] friendship failed TypeError");
+      expect(logged.join(" ")).not.toContain("at-secret");
+      spy.mockRestore();
+    });
   });
 });
