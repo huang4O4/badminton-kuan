@@ -1,0 +1,94 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+import {
+  addFriendUrl,
+  classifyPush,
+  getFriendFlag,
+  getLineUsage,
+  lineConfigured,
+  lineMonthlyLimit,
+  pushText,
+} from "@/lib/line-push";
+
+const queue: { path: string; status: number; body: unknown }[] = [];
+const fetchMock = vi.fn(async (url: string) => {
+  const path = new URL(url).pathname;
+  const i = queue.findIndex((q) => q.path === path);
+  if (i < 0) throw new Error(`no response queued for ${path}`);
+  const [q] = queue.splice(i, 1);
+  return new Response(JSON.stringify(q.body), { status: q.status });
+});
+function respond(path: string, status: number, body: unknown) {
+  queue.push({ path, status, body });
+}
+
+beforeEach(() => {
+  queue.length = 0;
+  fetchMock.mockClear();
+  process.env.LINE_MESSAGING_TOKEN = "tok";
+  process.env.LINE_MESSAGING_SECRET = "sec";
+  process.env.LINE_OA_ID = "@603hlyhr";
+  delete process.env.LINE_MONTHLY_LIMIT;
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+type Init = { method: string; headers: Record<string, string>; body: string };
+function call(i: number): [string, Init] {
+  return fetchMock.mock.calls[i] as unknown as [string, Init];
+}
+
+describe("line-push", () => {
+  it("pushText posts one text message with the channel token", async () => {
+    respond("/v2/bot/message/push", 200, {});
+    expect(await pushText("U1", "hi")).toBe("sent");
+    const [url, init] = call(0);
+    expect(url).toBe("https://api.line.me/v2/bot/message/push");
+    expect(init.method).toBe("POST");
+    expect(init.headers.Authorization).toBe("Bearer tok");
+    expect(JSON.parse(init.body)).toEqual({ to: "U1", messages: [{ type: "text", text: "hi" }] });
+  });
+  it("monthly limit -> quota; rate limit / 4xx / network -> failed", async () => {
+    expect(classifyPush(429, { message: "You have reached your monthly limit." })).toBe("quota");
+    expect(classifyPush(429, { message: "The API rate limit has been exceeded. Try again later." })).toBe("failed");
+    expect(classifyPush(400, { message: "Failed to send messages" })).toBe("failed");
+    fetchMock.mockRejectedValueOnce(new Error("down"));
+    await expect(pushText("U1", "hi")).resolves.toBe("failed");
+  });
+  it("getLineUsage combines quota + consumption", async () => {
+    respond("/v2/bot/message/quota/consumption", 200, { totalUsage: 42 });
+    respond("/v2/bot/message/quota", 200, { type: "limited", value: 300 });
+    expect(await getLineUsage()).toEqual({ limit: 300, used: 42 });
+  });
+  it("getLineUsage: unlimited plan -> limit null", async () => {
+    respond("/v2/bot/message/quota/consumption", 200, { totalUsage: 42 });
+    respond("/v2/bot/message/quota", 200, { type: "none" });
+    expect(await getLineUsage()).toEqual({ limit: null, used: 42 });
+  });
+  it("getLineUsage: any HTTP failure -> null", async () => {
+    respond("/v2/bot/message/quota/consumption", 200, { totalUsage: 42 });
+    respond("/v2/bot/message/quota", 500, {});
+    expect(await getLineUsage()).toBeNull();
+  });
+  it("getFriendFlag uses the login access token", async () => {
+    respond("/friendship/v1/status", 200, { friendFlag: true });
+    expect(await getFriendFlag("at")).toBe(true);
+    const [url, init] = call(0);
+    expect(url).toBe("https://api.line.me/friendship/v1/status");
+    expect(init.headers.Authorization).toBe("Bearer at");
+    respond("/friendship/v1/status", 401, {});
+    expect(await getFriendFlag("bad")).toBeNull();
+  });
+  it("configured only with token + secret + OA id", () => {
+    expect(lineConfigured()).toBe(true);
+    delete process.env.LINE_OA_ID;
+    expect(lineConfigured()).toBe(false);
+    expect(addFriendUrl()).toBeNull();
+  });
+  it("monthly limit default 290", () => {
+    expect(lineMonthlyLimit()).toBe(290);
+    process.env.LINE_MONTHLY_LIMIT = "200";
+    expect(lineMonthlyLimit()).toBe(200);
+  });
+});
