@@ -127,7 +127,7 @@ export function TeamQueueCard({ teams, players, busy, onAdd, onMove, onEdit, onD
     <div className="card" style={{ paddingTop: 12 }}>
       <div className="row" style={{ marginBottom: 10 }}>
         <div>
-          <b style={{ fontSize: 15 }}>ทีมถัดไป</b>
+          <b className="wq-title" style={{ fontSize: 15 }}>ทีมถัดไป</b>
           <p className="mut">เรียงลำดับ · คอร์ทว่าง → ดึงทีมที่พร้อม</p>
         </div>
         {onAdd && <button className="btn sm ghost" style={{ width: "auto", padding: "0 12px", flex: "none" }} disabled={busy} onClick={onAdd}>＋ จัดทีมรอ</button>}

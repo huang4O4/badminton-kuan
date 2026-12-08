@@ -86,6 +86,7 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
   const s = st.session;
   return (
     <LevelsProvider levels={s.levels}>
+      <div className="pv">
       <Splash code={code} />
       <div className="top">
         <div className="top-row">
@@ -203,6 +204,7 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
         </div>
       )}
       {toast && <div className="toast">{toast}</div>}
+      </div>
     </LevelsProvider>
   );
 }

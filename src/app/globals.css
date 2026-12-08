@@ -408,3 +408,59 @@ button[data-loading]::before { content: ""; display: inline-block; flex: none; w
   .btn:active:not(:disabled), .opt:active:not(:disabled), .chip:active:not(:disabled), .iconbtn:active:not(:disabled), button.pill:active:not(:disabled), .tog:active:not(:disabled), .del-btn:active:not(:disabled), .x:active:not(:disabled), .pick-team:active:not(:disabled), .wpair .pline.mv:active:not(:disabled) { transform: none; }
   button[data-loading]::before { animation: none; border-right-color: currentColor; opacity: .6; }
 }
+
+/* Player-facing share page (/s/[code]): larger type. Scoped to .pv so the organizer view stays dense. */
+.pv .top p { font-size: 14px; }
+.pv .login-chip { font-size: 13px; }
+.pv .mut { font-size: 13px; }
+.pv .hint { font-size: 13px; line-height: 1.5; }
+.pv .h { font-size: 16px; }
+.pv .wq-title { font-size: 16px !important; }
+.pv .lv { font-size: 12px; padding: 2px 10px; }
+.pv .pill { font-size: 14px; padding: 3px 10px; }
+.pv .tabs button { font-size: 15px; }
+/* court cards */
+.pv .court-id .lab { font-size: 13px; }
+.pv .court-id .name { font-size: 19px; }
+.pv .st { font-size: 13px; }
+.pv .live-pill { font-size: 13px; }
+.pv .badge-play { font-size: 13px; padding: 1px 6px; }
+.pv .busy-tag { font-size: 13px; }
+.pv .tagnr { font-size: 13px; }
+.pv .team .tl { font-size: 12px; }
+.pv .team .pl.mut { font-size: 14px; }
+.pv .sum { font-size: 14px; }
+.pv .vs { font-size: 13px; }
+/* ทีมถัดไป */
+.pv .wtitle { font-size: 14px; }
+.pv .tag-ready, .pv .tag-skip { font-size: 13px; }
+.pv .wpair .tl { font-size: 12px; }
+.pv .wpair .pline, .pv .wpair .pline.mv { font-size: 16px; min-height: 28px; gap: 6px; }
+.pv .wpair .pline.mv { min-height: 40px; }
+.pv .wpair .pline .lv { font-size: 12px; padding: 0 6px; }
+.pv .wpair .psum { font-size: 13px; }
+.pv .wvs { font-size: 13px; }
+.pv .wnote { font-size: 13px; line-height: 1.5; }
+/* queue rows */
+.pv .q { font-size: 16px; min-height: 54px; }
+/* status bar */
+.pv .ready-card .who b { font-size: 16px; }
+.pv .stat-pill { font-size: 13px; }
+/* ranking */
+.pv .search input { font-size: 16px; }
+.pv .rank-meta { font-size: 13px; }
+.pv .rname { font-size: 16px; }
+.pv .rstats { font-size: 13px; }
+.pv .rrate .lbl { font-size: 12px; }
+.pv .ritem.nr .rno { font-size: 12px; }
+.pv .nr-note { font-size: 13px; }
+.pv .unranked .uh { font-size: 14px; }
+.pv .hitem .htop .when { font-size: 12px; }
+.pv .hitem .match { font-size: 14px; }
+.pv .divider-reset { font-size: 12px; }
+.pv .info-cell .k { font-size: 12px; }
+/* Player page: bigger profile pictures so players spot themselves at a glance */
+.pv .av:not(.lg):not(.md):not(.sm) { width: 38px; height: 38px; font-size: 14px; border-width: 2px; }
+.pv .av.md { width: 48px; height: 48px; font-size: 17px; }
+.pv .av.lg { width: 72px; height: 72px; font-size: 24px; }
+.pv .login-chip .av { width: 28px; height: 28px; font-size: 11px; border-width: 1.5px; }
