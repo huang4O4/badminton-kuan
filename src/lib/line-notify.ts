@@ -36,6 +36,7 @@ export function notifyLater(sessionId: string, matchId: string, playerIds: strin
   if (!lineConfigured()) return;
   try {
     after(() => notifyPlacement(sessionId, matchId, playerIds));
+    console.log(`[line] scheduled match ${matchId} for ${playerIds.length} player(s)`);
   } catch (e) {
     console.error(`[line] schedule ${errText(e)}`);
   }
@@ -76,7 +77,10 @@ export async function notifyPlacement(sessionId: string, matchId: string, player
     const { data: s, error: se } = await db().from("sessions").select("line_notify,share_code").eq("id", sessionId).maybeSingle();
     if (se) throw new LineDbError("sessions", se);
     const session = s as { line_notify: boolean; share_code: string } | null;
-    if (session?.line_notify !== true) return;
+    if (session?.line_notify !== true) {
+      console.log(`[line] skip: switch off for session ${sessionId}`);
+      return;
+    }
 
     const { data: lm, error: me } = await db()
       .from("matches")
@@ -86,7 +90,10 @@ export async function notifyPlacement(sessionId: string, matchId: string, player
     if (me) throw new LineDbError("matches", me);
     const live = (lm ?? []) as MatchRow[];
     const match = live.find((m) => m.id === matchId);
-    if (!match) return;
+    if (!match) {
+      console.log(`[line] skip: match ${matchId} no longer playing`);
+      return;
+    }
 
     const busy = busyInMatch(live, matchId).map((b) => b.playerId);
     const inMatch = new Set(match.match_players.map((mp) => mp.player_id));
@@ -101,10 +108,19 @@ export async function notifyPlacement(sessionId: string, matchId: string, player
       const p = byId.get(id);
       return inMatch.has(id) && !!p?.line_user_id && p.line_friend === true;
     });
-    if (eligible.length === 0) return;
+    if (eligible.length === 0) {
+      const rows = playerIds.map((id) => byId.get(id));
+      const withLine = rows.filter((p) => !!p?.line_user_id).length;
+      const friends = rows.filter((p) => p?.line_friend === true).length;
+      console.log(`[line] skip: no OA friends in match ${matchId} (players ${playerIds.length}, with LINE ${withLine}, friends ${friends})`);
+      return;
+    }
 
     const claimed = await claim(matchId, eligible);
-    if (claimed.length === 0) return;
+    if (claimed.length === 0) {
+      console.log(`[line] skip: already notified for match ${matchId}`);
+      return;
+    }
 
     const month = bangkokMonth(new Date());
     const limit = lineMonthlyLimit();
@@ -149,6 +165,7 @@ export async function notifyPlacement(sessionId: string, matchId: string, player
         break;
       }
       if (r === "failed") console.error(`[line] notify: push to ${id} failed`);
+      else if (r === "sent") console.log(`[line] sent to ${id} (court ${match.court_no})`);
     }
   } catch (e) {
     console.error(`[line] notify ${errText(e)}`);
