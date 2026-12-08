@@ -464,3 +464,18 @@ button[data-loading]::before { content: ""; display: inline-block; flex: none; w
 .pv .av.md { width: 48px; height: 48px; font-size: 17px; }
 .pv .av.lg { width: 72px; height: 72px; font-size: 24px; }
 .pv .login-chip .av { width: 28px; height: 28px; font-size: 11px; border-width: 1.5px; }
+/* จำนวนเกมของแต่ละคน: one row per player */
+.glist { margin-top: 8px; }
+.grow { display: flex; align-items: center; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--line); }
+.grow:last-child { border-bottom: 0; }
+.grow.gone { opacity: .5; }
+.grow .gname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.grow .gtag { flex: none; font-size: 11px; font-weight: 700; color: var(--teal); background: #f0fdfa; border-radius: 99px; padding: 2px 8px; }
+.grow.gone .gtag { color: var(--muted); background: #0000000a; }
+.grow .gnum { flex: none; min-width: 56px; text-align: right; font-size: 13px; color: var(--muted); }
+.grow .gnum b { font-size: 16px; color: #111; }
+.pv .grow { min-height: 54px; }
+.pv .grow .gname { font-size: 16px; }
+.pv .grow .gtag { font-size: 13px; }
+.pv .grow .gnum { font-size: 14px; }
+.pv .grow .gnum b { font-size: 19px; }

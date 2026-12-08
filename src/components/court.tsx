@@ -236,13 +236,21 @@ export function ConfirmEnd({ court, teams, nextAuto, players, busy, subtitle, on
   );
 }
 
+/** One row per player: fewest games first (who should play next), players who left last and faded. */
 export function GamesCard({ players }: { players: SessionPlayerView[] }) {
+  const rows = [...players].sort((a, b) => Number(a.status === "left") - Number(b.status === "left") || a.gamesPlayed - b.gamesPlayed || a.nickname.localeCompare(b.nickname, "th"));
   return (
     <div className="card">
       <b>จำนวนเกมของแต่ละคน</b>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8, fontSize: 13 }}>
-        {[...players].sort((a, b) => b.gamesPlayed - a.gamesPlayed).map((p) => (
-          <span className="pill" key={p.id} style={p.status === "left" ? { opacity: 0.5 } : undefined}>{p.nickname} {p.gamesPlayed}</span>
+      <div className="glist">
+        {rows.map((p) => (
+          <div className={`grow${p.status === "left" ? " gone" : ""}`} key={p.id}>
+            <Av name={p.nickname} src={p.pictureUrl} />
+            <span className="gname">{p.nickname}</span>
+            {p.status === "playing" && <span className="gtag">เล่นอยู่</span>}
+            {p.status === "left" && <span className="gtag">ออกแล้ว</span>}
+            <span className="gnum"><b>{p.gamesPlayed}</b> เกม</span>
+          </div>
         ))}
       </div>
     </div>
