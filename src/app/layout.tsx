@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Kanit, Sarabun } from "next/font/google";
 import "./globals.css";
+import { TouchActive } from "@/components/touch-active";
 
 const kanit = Kanit({ subsets: ["thai", "latin"], weight: ["400", "600", "700", "800"], variable: "--font-kanit" });
 const sarabun = Sarabun({ subsets: ["thai", "latin"], weight: ["400", "700"], variable: "--font-sarabun" });
@@ -21,6 +22,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="th" className={`${kanit.variable} ${sarabun.variable}`}>
       <body>
+        <TouchActive />
         <div className="app">{children}</div>
       </body>
     </html>

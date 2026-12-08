@@ -2,7 +2,7 @@
 import { baht } from "@/components/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ConfirmEnd, CourtCard, GamesCard, QueueCard, TeamQueueCard, teamPoints } from "@/components/court";
 import { LevelPicker } from "@/components/level-picker";
 import { CourtNumbersEditor, courtNumbersValid } from "@/components/court-numbers";
@@ -43,8 +43,23 @@ export default function SessionApp({ initial, self: initialSelf, helperCode }: {
     setTimeout(() => setToast(""), 2500);
   };
 
+  // last pressed button, so `act` can show a spinner on it while the request runs
+  const pressed = useRef<{ el: HTMLButtonElement; at: number } | null>(null);
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      const el = (e.target as Element | null)?.closest?.("button");
+      pressed.current = el ? { el, at: Date.now() } : null;
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, []);
+
   const act = useCallback(
     async (body: Record<string, unknown>) => {
+      const p = pressed.current;
+      const mark = p && Date.now() - p.at < 1000 && document.contains(p.el) ? p.el : null;
+      pressed.current = null;
+      mark?.setAttribute("data-loading", "");
       setBusy(true);
       try {
         const next = await api<SessionState & { selfPlayerId?: string }>(apiUrl, "POST", body);
@@ -55,6 +70,7 @@ export default function SessionApp({ initial, self: initialSelf, helperCode }: {
         flash((e as Error).message);
         return false;
       } finally {
+        mark?.removeAttribute("data-loading");
         setBusy(false);
       }
     },

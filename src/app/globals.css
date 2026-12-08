@@ -387,3 +387,24 @@ button.stat-pill { cursor: pointer; }
 .no-list li::marker { content: "✕ "; color: #b8322a; }
 .helper-link { display: block; margin-top: 10px; background: #ffedd5; border: 1.5px solid #fdba74; color: #7c2d12; border-radius: 8px; padding: 11px; text-align: center; font: 700 15px var(--font-kanit), "Kanit", sans-serif; text-decoration: none; }
 .helper-band { background: #ffedd5; border-bottom: 1.5px solid #fdba74; color: #7c2d12; font: 700 12px var(--font-kanit), "Kanit", sans-serif; padding: 6px 14px; }
+
+/* ---- Press feedback ---- */
+:root { --tint-press: rgba(13,148,136,.12); }
+.btn, .opt, .q.pick, .chip, .iconbtn, .tabs button, .pick-team, button.pill, .tog, .seg button, .del-btn, .x, .wpair .pline.mv {
+  transition: transform .12s ease-out, box-shadow .12s ease-out, background-color .12s ease-out, opacity .12s ease-out, filter .12s ease-out;
+}
+.btn:active:not(:disabled) { transform: scale(.97); box-shadow: var(--shadow-sm); filter: brightness(.92); }
+.btn.ghost:active:not(:disabled), .btn.warn:active:not(:disabled) { filter: none; background-color: var(--tint-press); }
+.btn.warn:active:not(:disabled) { background-color: #fef2f2; }
+.opt:active:not(:disabled), .chip:active:not(:disabled), .iconbtn:active:not(:disabled), .tabs button:active:not(:disabled), .pick-team:active:not(:disabled), button.pill:active:not(:disabled), .tog:active:not(:disabled), .seg button:active:not(:disabled), .del-btn:active:not(:disabled), .x:active:not(:disabled), .wpair .pline.mv:active:not(:disabled) { transform: scale(.97); background-color: var(--tint-press); }
+.tabs button:active:not(:disabled), .seg button:active:not(:disabled) { transform: none; }
+.del-btn:active:not(:disabled) { background-color: #fef2f2; }
+.q.pick:active:not(:disabled) { background-color: var(--yellow); }
+.btn:focus-visible, .opt:focus-visible, .q.pick:focus-visible, .chip:focus-visible, .iconbtn:focus-visible, .tabs button:focus-visible, .pick-team:focus-visible, button.pill:focus-visible, .tog:focus-visible, .seg button:focus-visible, .del-btn:focus-visible, .x:focus-visible, .wpair .pline.mv:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+button[data-loading]:disabled { opacity: 1; cursor: progress; }
+button[data-loading]::before { content: ""; display: inline-block; flex: none; width: 13px; height: 13px; margin-right: 6px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; vertical-align: -2px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .btn:active:not(:disabled), .opt:active:not(:disabled), .chip:active:not(:disabled), .iconbtn:active:not(:disabled), button.pill:active:not(:disabled), .tog:active:not(:disabled), .del-btn:active:not(:disabled), .x:active:not(:disabled), .pick-team:active:not(:disabled), .wpair .pline.mv:active:not(:disabled) { transform: none; }
+  button[data-loading]::before { animation: none; border-right-color: currentColor; opacity: .6; }
+}
