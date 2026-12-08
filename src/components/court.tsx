@@ -36,11 +36,6 @@ export function useLongPress(onLong: () => void, ms = 500) {
 
 type Busy = { playerId: string; courtNo: number }[];
 
-/** "คุณ" tag next to the viewer's own name (share page only: given `meId`). */
-function MeTag() {
-  return <span className="me-tag">คุณ</span>;
-}
-
 /** "ยังเล่นคอร์ท N" next to a name that is still in a game on another court. */
 function BusyTag({ playerId, busy }: { playerId: string; busy?: Busy }) {
   const b = busy?.find((x) => x.playerId === playerId);
@@ -55,16 +50,16 @@ function Team({ label, side, players, slots = 2, onTap, onView, selected, busy, 
       {players.map((p) =>
         onTap ? (
           <button key={p.playerId} className={`pl${selected === p.playerId ? " sel" : ""}${meId && p.playerId === meId ? " is-me" : ""}`} onClick={() => onTap(p)}>
-            <span className="nm"><Av name={p.nickname} src={p.pictureUrl} />{p.nickname}{meId && p.playerId === meId && <MeTag />}</span>
+            <span className="nm"><Av name={p.nickname} src={p.pictureUrl} />{p.nickname}</span>
             <span className="rt"><BusyTag playerId={p.playerId} busy={busy} /><Lv level={p.level} /><span className="edit">✎</span></span>
           </button>
         ) : onView ? (
           <button type="button" key={p.playerId} className={`pl view${meId && p.playerId === meId ? " is-me" : ""}`} aria-label={`ดูข้อมูล ${p.nickname}`} onClick={() => onView(p)}>
-            <span className="nm"><Av name={p.nickname} src={p.pictureUrl} />{p.nickname}{meId && p.playerId === meId && <MeTag />}</span>
+            <span className="nm"><Av name={p.nickname} src={p.pictureUrl} />{p.nickname}</span>
             <span className="rt"><BusyTag playerId={p.playerId} busy={busy} /><Lv level={p.level} /><span className="chev" aria-hidden="true">›</span></span>
           </button>
         ) : (
-          <div key={p.playerId} className={`pl${meId && p.playerId === meId ? " is-me" : ""}`}><span className="nm"><Av name={p.nickname} src={p.pictureUrl} />{p.nickname}{meId && p.playerId === meId && <MeTag />}</span><span className="rt"><BusyTag playerId={p.playerId} busy={busy} /><Lv level={p.level} /></span></div>
+          <div key={p.playerId} className={`pl${meId && p.playerId === meId ? " is-me" : ""}`}><span className="nm"><Av name={p.nickname} src={p.pictureUrl} />{p.nickname}</span><span className="rt"><BusyTag playerId={p.playerId} busy={busy} /><Lv level={p.level} /></span></div>
         ),
       )}
       {Array.from({ length: empty }, (_, i) => (
@@ -119,7 +114,7 @@ function PairBox({ side, players, meId }: { side: "a" | "b"; players: SessionPla
     <div className={`wpair ${side}`}>
       <div className="tl">ทีม {side === "a" ? "A" : "B"}</div>
       {players.map((p) => (
-        <span className={`pline${meId && p.playerId === meId ? " is-me" : ""}`} key={p.playerId}><Lv level={p.level} /><span className="nm">{p.nickname}</span>{meId && p.playerId === meId && <MeTag />}</span>
+        <span className={`pline${meId && p.playerId === meId ? " is-me" : ""}`} key={p.playerId}><Lv level={p.level} /><span className="nm">{p.nickname}</span></span>
       ))}
       {Array.from({ length: Math.max(0, 2 - players.length) }, (_, i) => <span className="pline mut" key={`e${i}`}>— ว่าง —</span>)}
       <div className="psum">พลัง {teamPoints(players)}</div>
@@ -190,7 +185,6 @@ function QueueRow({ p, i, onMenu, me }: { p: SessionPlayerView; i: number; onMen
       <Av name={p.nickname} src={p.pictureUrl} />
       <Lv level={p.level} />
       <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{p.nickname}</span>
-      {me && <MeTag />}
       <span className="mut">เล่น {p.gamesPlayed} เกม</span>
       {onMenu && (
         <button className="x" style={{ color: "var(--muted)" }} aria-label="เมนู" onClick={() => onMenu(p)}>⋯</button>
@@ -259,7 +253,6 @@ export function GamesCard({ players, meId }: { players: SessionPlayerView[]; meI
           <div className={`grow${p.status === "left" ? " gone" : ""}${meId && p.playerId === meId ? " is-me" : ""}`} key={p.id}>
             <Av name={p.nickname} src={p.pictureUrl} />
             <span className="gname">{p.nickname}</span>
-            {meId && p.playerId === meId && <MeTag />}
             {p.status === "playing" && <span className="gtag">เล่นอยู่</span>}
             {p.status === "left" && <span className="gtag">ออกแล้ว</span>}
             <span className="gnum"><b>{p.gamesPlayed}</b> เกม</span>

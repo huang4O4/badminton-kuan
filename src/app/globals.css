@@ -518,12 +518,10 @@ button[data-loading]::before { content: ""; display: inline-block; flex: none; w
 .pv .me-card.next .me-status, .pv .me-card.queue .me-status { background: #f0fdfa; border-color: #99f6e4; }
 .pv .me-card.next .me-h, .pv .me-card.queue .me-h { color: var(--teal); }
 
-/* the viewer's own rows: yellow + "คุณ" tag */
-.pv .me-tag { flex: none; display: inline-block; font: 700 11px/1.5 var(--font-kanit), "Kanit", sans-serif; color: #111; background: #fff; border: 1.5px solid var(--gold); border-radius: 4px; padding: 0 6px; margin-left: 4px; white-space: nowrap; }
+/* the viewer's own rows: yellow highlight */
 .pv .team .pl.is-me { background: var(--yellow); margin: 0 -8px; padding: 4px 8px; border-radius: 4px; }
 .pv .team button.pl.is-me { width: calc(100% + 16px); }
 .pv .wpair .pline.is-me { background: var(--yellow); margin: 1px -4px; padding: 0 4px; border-radius: 3px; }
-.pv .wpair .pline.is-me .me-tag { margin-left: auto; }
 .pv .q.is-me, .pv .grow.is-me { background: var(--yellow); margin: 0 -10px; padding-left: 10px; padding-right: 10px; border-radius: 4px; }
 .pv .q.nr.is-me { opacity: .85; }
 

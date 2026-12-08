@@ -179,7 +179,7 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
             {st.resting.map((p) => {
               const mine = !!meId && p.playerId === meId;
               return (
-                <div className={`q nr${mine ? " is-me" : ""}`} key={p.id}><Av name={p.nickname} src={p.pictureUrl} /><Lv level={p.level} /><span style={{ flex: 1 }}>{p.nickname}</span>{mine && <span className="me-tag">คุณ</span>}<span className="tagnr">{notReadyLabel(p.arrived)}</span></div>
+                <div className={`q nr${mine ? " is-me" : ""}`} key={p.id}><Av name={p.nickname} src={p.pictureUrl} /><Lv level={p.level} /><span style={{ flex: 1 }}>{p.nickname}</span><span className="tagnr">{notReadyLabel(p.arrived)}</span></div>
               );
             })}
           </div>
