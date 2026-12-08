@@ -14,6 +14,7 @@ import { grantError, isActiveHelper, isHelperAction, NOT_HELPER } from "./helper
 import { canEndMatch, SHARE_CODE_RE, type LineProfile } from "./player-flow";
 import { moveTeam, pickNext, queuedIds, teamIsReady, withoutClaimed, type QueueTeam } from "./team-queue";
 import { notifyLater } from "./line-notify";
+import { addFriendUrl } from "./line-push";
 import type { CourtView, FinishedGame, QueueTeamView, RankEntry, SessionInfo, SessionPlayerView, SessionState, Viewer } from "./types";
 
 const SESSION_COLS = "id,organizer_id,name,play_date,start_time,end_time,location,courts,court_numbers,total_price,share_code,status,auto_start,line_notify,rank_reset_at,levels,updated_at";
@@ -749,19 +750,19 @@ export async function stateByShareCode(code: string) {
 
 /** Who is looking at a share page: LINE player account (+ their roster entry for this organizer) and/or the organizer. */
 export async function viewerFor(code: string, account: LineProfile | null, organizer: Organizer | null): Promise<Viewer> {
-  const none: Viewer = { account: account && { name: account.name, picture: account.picture }, player: null, isOrganizer: false };
+  const none: Viewer = { account: account && { name: account.name, picture: account.picture }, player: null, isOrganizer: false, addFriendUrl: addFriendUrl() };
   if (!SHARE_CODE_RE.test(code)) return none;
   const s = check(await db().from("sessions").select("id,organizer_id,levels").eq("share_code", code).maybeSingle()) as Row | null;
   if (!s) return none;
   const isOrganizer = !!organizer && (organizer.id === s.organizer_id || organizer.role === "super_admin");
   if (!account) return { ...none, isOrganizer };
   const p = check(
-    await db().from("players").select("id,nickname,level,level_session_id").eq("organizer_id", s.organizer_id as string).eq("line_user_id", account.lineId).maybeSingle(),
+    await db().from("players").select("id,nickname,level,level_session_id,line_friend").eq("organizer_id", s.organizer_id as string).eq("line_user_id", account.lineId).maybeSingle(),
   ) as Row | null;
   if (!p) return { ...none, isOrganizer };
   const sp = check(await db().from("session_players").select("level").eq("session_id", s.id as string).eq("player_id", p.id as string).maybeSingle()) as Row | null;
   const level = sp ? ((sp.level as string | null) ?? null) : registeredLevel(p as unknown as RosterLevel, s.id as string, sessionLevels(s.levels));
-  return { ...none, isOrganizer, player: { playerId: p.id as string, nickname: p.nickname as string, level } };
+  return { ...none, isOrganizer, player: { playerId: p.id as string, nickname: p.nickname as string, level, lineFriend: p.line_friend === true } };
 }
 
 /**

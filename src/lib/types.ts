@@ -141,7 +141,9 @@ export interface Viewer {
   /** logged in with LINE as a player (null = not logged in) */
   account: { name: string | null; picture: string | null } | null;
   /** this LINE account's entry in the session organizer's roster (null = not registered there yet) */
-  player: { playerId: string; nickname: string; level: string | null } | null;
+  player: { playerId: string; nickname: string; level: string | null; lineFriend: boolean } | null;
   /** the session's organizer (logged in as organizer): may end any game */
   isOrganizer: boolean;
+  /** LINE OA add-friend link (null = LINE notify not configured) */
+  addFriendUrl: string | null;
 }

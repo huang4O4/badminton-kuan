@@ -22,6 +22,7 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
   // first LINE login on this gang: ask for nickname + level (ข้ามไว้ก่อน closes it; the chip reopens it)
   const [registering, setRegistering] = useState(!!initialViewer.account && !initialViewer.player);
   const me = viewer.player;
+  const friendUrl = me && !me.lineFriend && st.session.line_notify ? viewer.addFriendUrl : null;
   const canEnd = (c: CourtView) => !!c.match && canEndMatch([...c.match.teamA, ...c.match.teamB].map((p) => p.playerId), { isOrganizer: viewer.isOrganizer, playerId: me?.playerId ?? null });
   const [online, setOnline] = useState(true);
   const [endCourt, setEndCourt] = useState<number | null>(null);
@@ -133,7 +134,7 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
       <div className="wrap" style={{ paddingBottom: 30 }}>
         {s.status !== "scheduled" && <Tabs tab={tab} onTab={setTab} />}
         {me && viewer.account && tab === "queue" && s.status !== "ended" && (
-          <MeBar st={st} nameOf={nameOf} name={me.nickname} picture={viewer.account.picture} playerId={me.playerId} code={code} busy={busy} onReady={setReady} onHome={() => setHomeAsk(true)} onStart={startGame} />
+          <MeBar st={st} nameOf={nameOf} name={me.nickname} picture={viewer.account.picture} playerId={me.playerId} friendUrl={friendUrl} code={code} busy={busy} onReady={setReady} onHome={() => setHomeAsk(true)} onStart={startGame} />
         )}
         {s.status !== "scheduled" && tab === "rank" ? <RankTab st={st} /> : (<>
         {s.status === "scheduled" && (
@@ -240,7 +241,7 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
  * My status bar (my name): where you are now and your own status buttons (locked while a game you're in has started):
  * ยังไม่มา → พร้อมเล่น · พร้อม / พัก → ไม่พร้อม | พร้อมเล่น | ไม่ไหวเลี้ยว · กลับบ้าน (left) → no buttons (organizer's กลับมา).
  */
-function MeBar({ st, nameOf, name, picture, playerId, code, busy, onReady, onHome, onStart }: { st: PublicState; nameOf: (id: string) => string; name: string; picture: string | null; playerId: string; code: string; busy: boolean; onReady: (ready: boolean) => void; onHome: () => void; onStart: (matchId: string, el: HTMLButtonElement) => void }) {
+function MeBar({ st, nameOf, name, picture, playerId, friendUrl, code, busy, onReady, onHome, onStart }: { st: PublicState; nameOf: (id: string) => string; name: string; picture: string | null; playerId: string; friendUrl: string | null; code: string; busy: boolean; onReady: (ready: boolean) => void; onHome: () => void; onStart: (matchId: string, el: HTMLButtonElement) => void }) {
   const sp = st.players.find((p) => p.playerId === playerId);
   const court = st.courts.find((c) => c.match && [...c.match.teamA, ...c.match.teamB].some((p) => p.playerId === playerId));
   const home = sp?.status === "left";
@@ -279,6 +280,7 @@ function MeBar({ st, nameOf, name, picture, playerId, code, busy, onReady, onHom
         <div className="me-h">{head.h}</div>
         <div className="me-sub">{head.sub}</div>
       </div>
+      {friendUrl && <a className="mut" href={friendUrl} target="_blank" rel="noopener noreferrer" style={{ display: "block", textAlign: "center", marginTop: 8 }}>เพิ่มเพื่อน LINE ก๊วน เพื่อรับแจ้งเตือนถึงคิว</a>}
       {startable && (
         <button type="button" className="btn ok" disabled={busy} onClick={(e) => onStart(startable.id, e.currentTarget)}>▶ เริ่มเกม</button>
       )}

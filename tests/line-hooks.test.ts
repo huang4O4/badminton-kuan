@@ -34,10 +34,11 @@ vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("../src/lib/db", () => ({ db: () => fake.client, audit: vi.fn() }));
+vi.mock("../src/lib/line-push", () => ({ addFriendUrl: () => "https://line.me/R/ti/p/%40603hlyhr" }));
 vi.mock("../src/lib/line-notify", () => ({ notifyLater: vi.fn(), lineAdminInfo: vi.fn(async () => null) }));
 
 const { notifyLater } = await import("../src/lib/line-notify");
-const { addSelf, buildState, endSession, fillCourts, registerPlayer, setLineNotify, swapPlayer } = await import("../src/lib/engine");
+const { addSelf, buildState, endSession, fillCourts, registerPlayer, setLineNotify, swapPlayer, viewerFor } = await import("../src/lib/engine");
 
 const CODE = "abcdefghjk";
 const LEVEL = "A";
@@ -224,5 +225,13 @@ describe("line_friend on new players rows", () => {
     const real = await vi.importActual<typeof import("../src/lib/line-notify")>("../src/lib/line-notify");
     await real.setFriend("U1", true);
     expect(row.line_friend).toBe(true);
+  });
+
+  it("viewerFor carries the add-friend link and the player's friend flag", async () => {
+    fake.reset({ sessions: [baseSession([1])] });
+    rows("players").push({ id: "P1", organizer_id: "o1", nickname: "a", line_user_id: "U1", line_friend: false });
+    const v = await viewerFor(CODE, { lineId: "U1", name: "a", picture: null }, null);
+    expect(v.addFriendUrl).toBe("https://line.me/R/ti/p/%40603hlyhr");
+    expect(v.player).toMatchObject({ playerId: "P1", lineFriend: false });
   });
 });

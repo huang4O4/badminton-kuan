@@ -120,6 +120,16 @@ export default function SessionApp({ initial, self: initialSelf, helperCode }: {
             เริ่มเกมอัตโนมัติ <span className={`sw${s.auto_start ? " on" : ""}`} /> {s.auto_start ? "เปิด" : "ปิด"}
           </button>
         )}
+        {!helper && s.status !== "ended" && st.lineAdmin && (
+          <>
+            <button className="tog" disabled={busy} onClick={() => act({ type: "line_notify", on: !s.line_notify })} aria-pressed={s.line_notify}>
+              แจ้งเตือน LINE <span className={`sw${s.line_notify ? " on" : ""}`} /> {s.line_notify ? "เปิด" : "ปิด"}
+            </button>
+            <p>เดือนนี้ใช้ไป {st.lineAdmin.sent} / {st.lineAdmin.limit} ข้อความ · เพื่อน OA {st.lineAdmin.friends} จาก {st.lineAdmin.players} คน</p>
+            {(st.lineAdmin.exhausted || st.lineAdmin.sent >= st.lineAdmin.limit) && <p>โควต้าเดือนนี้หมดแล้ว แจ้งเตือนหยุดถึงสิ้นเดือน</p>}
+            <p>เปิดเฉพาะรอบนี้ · ปิดเองเมื่อจบก๊วน</p>
+          </>
+        )}
       </div>
 
       <div className="wrap" style={{ paddingTop: 10 }}>
