@@ -4,7 +4,8 @@
 --    The FK to session_players (on delete cascade) is unchanged.
 --  * can_queue: a player can be put in a waiting team while still in the session (waiting or playing).
 --  * set_queue_team: uses can_queue and no longer refuses players who are in another waiting team.
---  * claim_queue_team: locks the session, re-checks that the team's members are still waiting, then claims.
+--  * claim_queue_team: locks the session, re-checks that p_team still exists and that all its members are in the
+--    split and still waiting, then claims.
 --    It no longer removes the 4 players from other waiting teams.
 -- No rollback: once a player sits in two teams, the old (session_id, player_id) primary key cannot be re-added.
 
@@ -63,7 +64,8 @@ end;
 $$;
 
 -- Put a team on a court (รอเริ่ม unless p_started) and take only that team out of the queue.
--- p_team may be null (auto pick). Returns null when the team is no longer ready (caller re-reads).
+-- p_team may be null (auto pick). Returns null (caller re-reads) when p_team is gone, when a current member of
+-- p_team is not in p_team_a || p_team_b, or when a member is no longer waiting.
 -- The 4 players stay in any other waiting team; teams left empty are deleted.
 create or replace function public.claim_queue_team(p_session uuid, p_court int, p_team uuid, p_team_a uuid[], p_team_b uuid[], p_started boolean)
 returns uuid
@@ -76,15 +78,20 @@ declare
 begin
   -- Serialize with other claims in this session (claim_court re-locks the same row: no-op).
   perform 1 from sessions where id = p_session for update;
-  -- After the lock: every member of p_team being put on court must still be waiting, so two overlapping
-  -- runs cannot both claim teams that share a player.
-  if p_team is not null and exists (
-       select 1 from queue_team_players p
-         left join session_players sp on sp.session_id = p.session_id and sp.player_id = p.player_id
-        where p.team_id = p_team
-          and p.player_id = any(p_team_a || p_team_b)
-          and sp.status is distinct from 'waiting') then
-    return null;
+  -- After the lock, when p_team is given: the team must still exist (an overlapping run may have claimed it),
+  -- and every current member must be in p_team_a || p_team_b and still waiting. So two overlapping runs cannot
+  -- both claim teams that share a player, and no member's planned place is dropped silently.
+  if p_team is not null then
+    perform 1 from queue_teams where id = p_team and session_id = p_session;
+    if not found then return null; end if;
+    if exists (
+         select 1 from queue_team_players p
+           left join session_players sp on sp.session_id = p.session_id and sp.player_id = p.player_id
+          where p.team_id = p_team
+            and (sp.status is distinct from 'waiting'
+                 or not coalesce(p.player_id = any(p_team_a || p_team_b), false))) then
+      return null;
+    end if;
   end if;
   v_match := claim_court(p_session, p_court, p_team_a, p_team_b, p_started);
   if v_match is null then return null; end if;
