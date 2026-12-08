@@ -80,5 +80,8 @@ describe("shared waiting-team queue", () => {
     expect(next.teamId).toBeNull();
     expect(ids(next.split)).not.toContain("o");
     expect(ids(next.split)).toEqual(["h", "k", "m", "p"]);
+    // game over: o is free again, so the skipped team c goes on
+    pool.find((p) => p.playerId === "o")!.status = "waiting";
+    expect(pickNext(pool, rest, none, rng)!.teamId).toBe("c");
   });
 });

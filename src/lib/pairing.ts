@@ -189,6 +189,7 @@ export function pickForCourt<T extends QueuePlayer>(
 ): Split | null {
   const levelOf = new Map(players.map((p) => [p.playerId, p.points]));
   const waiting = new Set(players.filter((p) => p.status === "waiting" && p.points !== null).map((p) => p.playerId));
+  // the DB (claim_queue_team) refuses a claim unless every waiting member of the team is in the split, so keep all of them
   const keepA = (reservation?.teamA ?? []).filter((id) => waiting.has(id)).slice(0, 2);
   const keepB = (reservation?.teamB ?? []).filter((id) => waiting.has(id)).slice(0, 2);
   if (!keepA.length && !keepB.length) return pickFromEveryone(players, reserved, history, rng);

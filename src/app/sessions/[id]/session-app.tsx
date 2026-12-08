@@ -165,7 +165,7 @@ export default function SessionApp({ initial, self: initialSelf, helperCode }: {
                   onAdd={() => setSheet({ team: null })}
                   onMove={(t, dir) => act({ type: "team_move", teamId: t.id, dir })}
                   onEdit={(t) => setSheet({ team: t })}
-                  onDelete={(t) => confirm(`ลบทีมถัดไป #${t.no}? (คนกลับไปอยู่ในคิวปกติ)`) && act({ type: "team_delete", teamId: t.id })}
+                  onDelete={(t) => confirm(`ลบทีมถัดไป #${t.no}? (คนที่ไม่อยู่ทีมอื่นกลับไปอยู่ในคิวปกติ)`) && act({ type: "team_delete", teamId: t.id })}
                 />
                 <div className="h">คิวผู้เล่น</div>
                 <QueueCard queue={st.queue} onMenu={helper ? undefined : (p) => setSheet({ menu: p })} />
@@ -530,7 +530,7 @@ function ReserveSheet({ st, team, act, close }: { st: SessionState; team: QueueT
     p.queuedTeams.filter((id) => id !== team?.id).map((id) => `#${st.teams.find((t) => t.id === id)?.no ?? "?"}`).join(", ");
   return (
     <Sheet title={team ? `แก้ไขทีมถัดไป #${team.no}` : "จัดทีมรอ"} close={close}>
-      <p className="mut" style={{ marginBottom: 8 }}>เลือก 4 คนจากคิว หรือคนที่อยู่ในคอร์ท (รวมคนที่อยู่ทีมรออื่นแล้ว ใช้วางแผนหลายรอบได้) ระบบจะแบ่งทีมให้แต้มใกล้กัน · ทีมจะต่อท้ายคิวทีมรอ และลงคอร์ทที่ว่างก่อน เมื่อ 4 คนว่างครบ</p>
+      <p className="mut" style={{ marginBottom: 8 }}>เลือก 4 คนจากคิว หรือคนที่อยู่ในคอร์ท (รวมคนที่อยู่ทีมรออื่นแล้ว ใช้วางแผนหลายรอบได้) ระบบจะแบ่งทีมให้แต้มใกล้กัน{team ? "" : " · ทีมจะต่อท้ายคิวทีมรอ"} · ลงคอร์ทที่ว่างก่อน เมื่อ 4 คนว่างครบ</p>
       <p style={{ marginBottom: 8 }}>
         <b>เลือกแล้ว {pick.length}/4</b>
         {chosen.length > 0 && <span className="mut"> · {chosen.map((p) => p.nickname).join(" · ")} (พลัง {teamPoints(chosen)} แต้ม)</span>}
