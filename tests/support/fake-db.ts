@@ -8,6 +8,7 @@
  * Writes return `data: null` unless .select() is chained, as PostgREST does.
  *
  * Set `fake.failTable = "name"` to make every query on that table resolve { data: null, error: { message } }.
+ * Set `fake.failIf = (table, eqs) => boolean` to fail only the queries it matches (`eqs` = the .eq() filters).
  * `fake.reset(tables)` reseeds every table and clears the recorded rpc calls (for beforeEach).
  *
  * Wire it with: vi.mock("../src/lib/db", () => ({ db: () => fake.client, audit: vi.fn() }))
@@ -35,6 +36,7 @@ export function createFakeDb(opts?: { tables?: Record<string, Row[]>; rpc?: Reco
 
   function query(table: string) {
     const filters: ((r: Row) => boolean)[] = [];
+    const eqs: Row = {};
     let op: Op = { kind: "select" };
     let cols: string | null = null;
     let one: "single" | "maybe" | null = null;
@@ -53,7 +55,7 @@ export function createFakeDb(opts?: { tables?: Record<string, Row[]>; rpc?: Reco
     };
 
     const run = (): Result => {
-      if (fake.failTable === table) return { data: null, error: { message: "fake db error" } };
+      if (fake.failTable === table || fake.failIf?.(table, eqs)) return { data: null, error: { message: "fake db error" } };
       let out: Row[];
       if (op.kind === "insert") {
         out = op.rows.map((r) => ({ ...r }));
@@ -97,7 +99,7 @@ export function createFakeDb(opts?: { tables?: Record<string, Row[]>; rpc?: Reco
       ),
       update: (patch: Row) => ((op = { kind: "update", patch }), q),
       delete: () => ((op = { kind: "delete" }), q),
-      eq: (k: string, v: unknown) => (filters.push((r) => r[k] === v), q),
+      eq: (k: string, v: unknown) => ((eqs[k] = v), filters.push((r) => r[k] === v), q),
       neq: (k: string, v: unknown) => (filters.push((r) => r[k] !== v), q),
       in: (k: string, v: unknown[]) => (filters.push((r) => v.includes(r[k])), q),
       order: () => q,
@@ -118,6 +120,7 @@ export function createFakeDb(opts?: { tables?: Record<string, Row[]>; rpc?: Reco
 
   const fake = {
     failTable: null as string | null,
+    failIf: null as ((table: string, eqs: Row) => boolean) | null,
     client: { from: query, rpc },
     rows,
     rpcCalls: (name: string): any[] => calls[name] ?? [],
@@ -125,6 +128,7 @@ export function createFakeDb(opts?: { tables?: Record<string, Row[]>; rpc?: Reco
       seed(src);
       calls = {};
       fake.failTable = null;
+      fake.failIf = null;
     },
   };
   return fake;

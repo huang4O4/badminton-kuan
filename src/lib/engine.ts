@@ -14,7 +14,7 @@ import { grantError, isActiveHelper, isHelperAction, NOT_HELPER } from "./helper
 import { canEndMatch, SHARE_CODE_RE, type LineProfile } from "./player-flow";
 import { moveTeam, pickNext, queuedIds, teamIsReady, withoutClaimed, type QueueTeam } from "./team-queue";
 import { notifyLater } from "./line-notify";
-import { addFriendUrl } from "./line-push";
+import { addFriendUrl, lineConfigured } from "./line-push";
 import type { CourtView, FinishedGame, QueueTeamView, RankEntry, SessionInfo, SessionPlayerView, SessionState, Viewer } from "./types";
 
 const SESSION_COLS = "id,organizer_id,name,play_date,start_time,end_time,location,courts,court_numbers,total_price,share_code,status,auto_start,line_notify,rank_reset_at,levels,updated_at";
@@ -417,9 +417,14 @@ export async function setAutoStart(sessionId: string, on: boolean) {
   if (on) await fillCourts(sessionId);
 }
 
-/** แจ้งเตือน LINE for this round (super_admin only, checked by the route). Only the flag: courts are not filled. */
+/**
+ * แจ้งเตือน LINE for this round (super_admin only, checked by the route). Only the flag: courts are not filled.
+ * The ended guard is in the UPDATE itself: the route's status read can race endSession / auto_close_stale, and the
+ * DB trigger that clears the flag only fires on a status change, so an ended row must never be turned ON.
+ */
 export async function setLineNotify(sessionId: string, on: boolean): Promise<void> {
-  check(await db().from("sessions").update({ line_notify: on }).eq("id", sessionId));
+  const rows = check(await db().from("sessions").update({ line_notify: on }).eq("id", sessionId).neq("status", "ended").select("id")) as Row[];
+  if (on && !rows.length) throw new HttpError(400, "ก๊วนนี้จบแล้ว");
 }
 
 /**
@@ -642,8 +647,19 @@ export async function addSelf(user: Organizer, sessionId: string, input: { nickn
  */
 async function friendForNewRow(lineUserId: string, claim?: boolean): Promise<boolean> {
   if (claim === true) return true;
-  const rows = check(await db().from("players").select("id").eq("line_user_id", lineUserId).eq("line_friend", true).limit(1)) as Row[];
-  return rows.length > 0;
+  if (!lineConfigured()) return false;
+  // Never throws into join / add-self: on any error the row starts as not-a-friend (a follow webhook fixes it later).
+  try {
+    const { data, error } = await db().from("players").select("id").eq("line_user_id", lineUserId).eq("line_friend", true).limit(1);
+    if (error) {
+      console.error(`[line] friend inherit failed ${(error as { code?: string }).code ?? "db"}`);
+      return false;
+    }
+    return (data ?? []).length > 0;
+  } catch (e) {
+    console.error(`[line] friend inherit failed ${e instanceof Error ? e.name : "error"}`);
+    return false;
+  }
 }
 
 /** Self-join only: refuse when the ก๊วน already has SELF_JOIN_CAP players who haven't left. */

@@ -7,6 +7,7 @@ import { createFakeDb, type Row } from "./support/fake-db";
 
 let seq = 0;
 let refuseClaims = false;
+let configured = true;
 
 const fake = createFakeDb({
   rpc: {
@@ -34,10 +35,11 @@ vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("../src/lib/db", () => ({ db: () => fake.client, audit: vi.fn() }));
-vi.mock("../src/lib/line-push", () => ({ addFriendUrl: () => "https://line.me/R/ti/p/%40603hlyhr" }));
+vi.mock("../src/lib/line-push", () => ({ addFriendUrl: () => "https://line.me/R/ti/p/%40603hlyhr", lineConfigured: () => configured }));
 vi.mock("../src/lib/line-notify", () => ({ notifyLater: vi.fn(), lineAdminInfo: vi.fn(async () => null) }));
 
 const { notifyLater } = await import("../src/lib/line-notify");
+const { HttpError } = await import("../src/lib/auth");
 const { addSelf, buildState, endSession, fillCourts, registerPlayer, setLineNotify, swapPlayer, viewerFor } = await import("../src/lib/engine");
 
 const CODE = "abcdefghjk";
@@ -93,6 +95,7 @@ function setupSwap(started: boolean, inOnCourt = false) {
 beforeEach(() => {
   vi.clearAllMocks();
   refuseClaims = false;
+  configured = true;
   seq = 0;
 });
 
@@ -158,6 +161,22 @@ describe("line_notify flag", () => {
     expect(notifyLater).not.toHaveBeenCalled();
   });
 
+  it("setLineNotify ON for an ended session -> 400 and the flag stays false", async () => {
+    setup([5], []);
+    session().status = "ended";
+    const err = await setLineNotify("s1", true).catch((e) => e);
+    expect(err).toBeInstanceOf(HttpError);
+    expect(err.status).toBe(400);
+    expect(session().line_notify).toBe(false);
+  });
+
+  it("setLineNotify OFF for an ended session is a no-op, not an error", async () => {
+    setup([5], []);
+    session().status = "ended";
+    await setLineNotify("s1", false);
+    expect(session().line_notify).toBe(false);
+  });
+
   it("buildState exposes line_notify", async () => {
     setup([5], []);
     session().line_notify = true;
@@ -214,6 +233,41 @@ describe("line_friend on new players rows", () => {
   it("addSelf with no friend row -> line_friend false", async () => {
     setup([5], []);
     await addSelf(org, "s1", { nickname: "Org", level: LEVEL });
+    expect(rows("players").find((p) => p.organizer_id === "o1" && p.line_user_id === "U1")!.line_friend).toBe(false);
+  });
+
+  it("registerPlayer still succeeds when the friend-inherit query errors (logged with [line])", async () => {
+    setup([5], []);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    fake.failIf = (t, eqs) => t === "players" && eqs.line_friend === true;
+    await registerPlayer(CODE, { lineId: "U1", name: "a", picture: null }, { nickname: "A", level: LEVEL });
+    const row = rows("players").find((p) => p.line_user_id === "U1")!;
+    expect(row.line_friend).toBe(false);
+    expect(rows("session_players").some((x) => x.player_id === row.id)).toBe(true);
+    expect(log.mock.calls.some(([m]) => String(m).startsWith("[line] friend inherit failed"))).toBe(true);
+    log.mockRestore();
+  });
+
+  it("addSelf still succeeds when the friend-inherit query errors", async () => {
+    setup([5], []);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    fake.failIf = (t, eqs) => t === "players" && eqs.line_friend === true;
+    const id = await addSelf(org, "s1", { nickname: "Org", level: LEVEL });
+    expect(rows("players").find((p) => p.id === id)!.line_friend).toBe(false);
+    log.mockRestore();
+  });
+
+  it("LINE unconfigured -> no friend-inherit query, line_friend false", async () => {
+    setup([5], []);
+    configured = false;
+    rows("players").push({ id: "x1", organizer_id: "o2", nickname: "B", line_user_id: "U1", line_friend: true });
+    const inheritQueries: Row[] = [];
+    fake.failIf = (t, eqs) => {
+      if (t === "players" && "line_friend" in eqs) inheritQueries.push(eqs);
+      return false;
+    };
+    await registerPlayer(CODE, { lineId: "U1", name: "a", picture: null }, { nickname: "A", level: LEVEL });
+    expect(inheritQueries).toHaveLength(0);
     expect(rows("players").find((p) => p.organizer_id === "o1" && p.line_user_id === "U1")!.line_friend).toBe(false);
   });
 
