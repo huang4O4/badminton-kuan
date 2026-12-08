@@ -12,6 +12,7 @@ import { api, bangkokToday } from "@/lib/client";
 import { HOME_LABEL, notReadyLabel, onCourtLabel } from "@/lib/ready";
 import { reopenError } from "@/lib/reopen";
 import { busyHint, reservableGroups } from "@/lib/reservations";
+import { moveSide, picked, sidesOf, slotsFrom, toggleSlot, type Slots } from "@/lib/team-slots";
 import type { OrganizerSelf } from "@/lib/engine";
 import type { QueueTeamView, SessionPlayerView, SessionState } from "@/lib/types";
 
@@ -515,26 +516,57 @@ function EditSheet({ st, matchId, out, act, close }: { st: SessionState; matchId
 }
 
 /**
- * + จัดทีมรอ / ✎ แก้ไข: pick 4 from the queue or from people on a court (even if already in other waiting teams);
- * the server splits them into balanced teams.
+ * + จัดทีมรอ / ✎ แก้ไข: pick 4 from the queue or from people on a court (even if already in other waiting teams)
+ * into slots A1, A2, B1, B2; tap a name in a slot to move it to the other side. Save keeps these pairs, or
+ * ⚖️ ให้ระบบแบ่ง lets the server split them into balanced teams.
  */
 function ReserveSheet({ st, team, act, close }: { st: SessionState; team: QueueTeamView | null; act: Act; close: () => void }) {
-  const current = team ? [...team.teamA, ...team.teamB].map((p) => p.playerId) : [];
-  const [pick, setPick] = useState<string[]>(current);
+  const [slots, setSlots] = useState<Slots>(() => slotsFrom(team));
+  const pick = picked(slots);
   const groups = reservableGroups(st.queue, st.courts);
   const total = groups.reduce((a, g) => a + g.players.length, 0);
-  const toggle = (id: string) => setPick((x) => (x.includes(id) ? x.filter((y) => y !== id) : x.length < 4 ? [...x, id] : x));
-  const chosen = pick.map((id) => st.players.find((p) => p.playerId === id)!).filter(Boolean);
+  const byId = (id: string | null) => (id ? st.players.find((p) => p.playerId === id) : undefined);
   /** "#1, #3": the player's other waiting teams (not the one being edited) */
   const otherTeams = (p: SessionPlayerView) =>
     p.queuedTeams.filter((id) => id !== team?.id).map((id) => `#${st.teams.find((t) => t.id === id)?.no ?? "?"}`).join(", ");
+  const save = async (withSides: boolean) => {
+    const base = { type: "team_save", teamId: team?.id ?? null, playerIds: pick };
+    if (await act(withSides ? { ...base, ...sidesOf(slots) } : base)) close();
+  };
+  const side = (s: "a" | "b") => {
+    const ids = s === "a" ? slots.slice(0, 2) : slots.slice(2);
+    const ps = ids.map(byId);
+    return (
+      <div className={`wpair ${s}`}>
+        <div className="tl">ทีม {s === "a" ? "A" : "B"}</div>
+        {ps.map((p, i) =>
+          p ? (
+            <button
+              className="pline mv"
+              key={p.playerId}
+              aria-label={`${p.nickname} แตะเพื่อย้ายไปทีม ${s === "a" ? "B" : "A"}`}
+              onClick={() => setSlots((x) => moveSide(x, p.playerId))}
+            >
+              <Lv level={p.level} /><span className="nm">{p.nickname}</span><span className="mut">⇄</span>
+            </button>
+          ) : (
+            <span className="pline mut" key={`e${i}`}>— ว่าง —</span>
+          ),
+        )}
+        <div className="psum">พลัง {teamPoints(ps.filter((p): p is SessionPlayerView => !!p))} แต้ม</div>
+      </div>
+    );
+  };
   return (
     <Sheet title={team ? `แก้ไขทีมถัดไป #${team.no}` : "จัดทีมรอ"} close={close}>
-      <p className="mut" style={{ marginBottom: 8 }}>เลือก 4 คนจากคิว หรือคนที่อยู่ในคอร์ท (รวมคนที่อยู่ทีมรออื่นแล้ว ใช้วางแผนหลายรอบได้) ระบบจะแบ่งทีมให้แต้มใกล้กัน{team ? "" : " · ทีมจะต่อท้ายคิวทีมรอ"} · ลงคอร์ทที่ว่างก่อน เมื่อ 4 คนว่างครบ</p>
-      <p style={{ marginBottom: 8 }}>
-        <b>เลือกแล้ว {pick.length}/4</b>
-        {chosen.length > 0 && <span className="mut"> · {chosen.map((p) => p.nickname).join(" · ")} (พลัง {teamPoints(chosen)} แต้ม)</span>}
-      </p>
+      <p className="mut">เลือก 4 คนจากคิวหรือในคอร์ท (อยู่หลายทีมรอได้){team ? "" : " · ต่อท้ายคิวทีมรอ"}</p>
+      <p className="mut" style={{ marginBottom: 8 }}>แตะชื่อในช่องเพื่อย้ายฝั่ง หรือ ⚖️ ให้ระบบแบ่งให้แต้มใกล้กัน</p>
+      <p style={{ marginBottom: 6 }}><b>เลือกแล้ว {pick.length}/4</b></p>
+      <div className="wpairs" style={{ marginBottom: 8 }}>
+        {side("a")}
+        <div className="wvs">VS</div>
+        {side("b")}
+      </div>
       {total < 4 && <p className="err">คนที่เลือกได้ไม่ถึง 4 คน</p>}
       <div className="pick-list">
         {groups.map((g) =>
@@ -542,7 +574,7 @@ function ReserveSheet({ st, team, act, close }: { st: SessionState; team: QueueT
             <div key={g.label}>
               <p className="mut" style={{ fontWeight: 700, margin: "8px 0 2px" }}>{g.label}</p>
               {g.players.map((p) => (
-                <button className={`q pick${pick.includes(p.playerId) ? " on" : ""}`} key={p.playerId} onClick={() => toggle(p.playerId)}>
+                <button className={`q pick${pick.includes(p.playerId) ? " on" : ""}`} key={p.playerId} onClick={() => setSlots((x) => toggleSlot(x, p.playerId))}>
                   <Lv level={p.level} /><span style={{ flex: 1 }}>{p.nickname}</span>
                   <span className="mut">เล่น {p.gamesPlayed} เกม{otherTeams(p) ? ` · อยู่ทีม ${otherTeams(p)}` : ""}</span>
                   <span className="pill" style={pick.includes(p.playerId) ? undefined : { background: "#fff" }}>{pick.includes(p.playerId) ? "✓" : "เลือก"}</span>
@@ -552,9 +584,12 @@ function ReserveSheet({ st, team, act, close }: { st: SessionState; team: QueueT
           ),
         )}
       </div>
-      <button className="btn" disabled={pick.length !== 4} onClick={async () => (await act({ type: "team_save", teamId: team?.id ?? null, playerIds: pick })) && close()}>
-        {team ? `บันทึกทีมถัดไป #${team.no}` : "เพิ่มทีมรอ"}
-      </button>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button className="btn" style={{ flex: 1 }} disabled={pick.length !== 4} onClick={() => save(true)}>
+          {team ? `บันทึกทีมถัดไป #${team.no} ตามคู่นี้` : "บันทึกตามคู่นี้"}
+        </button>
+        <button className="btn ghost" style={{ flex: 1 }} disabled={pick.length !== 4} onClick={() => save(false)}>⚖️ ให้ระบบแบ่ง</button>
+      </div>
     </Sheet>
   );
 }

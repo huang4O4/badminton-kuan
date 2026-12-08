@@ -75,7 +75,14 @@ vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 let playerAccount: { lineId: string; name: string | null; picture: string | null } | null = null;
 vi.mock("../src/lib/player-auth", () => ({ getPlayerAccount: async () => playerAccount }));
-vi.mock("../src/lib/db", () => ({ db: () => ({ from: query, rpc: async () => ({ data: null, error: null }) }), audit: vi.fn() }));
+const rpcCalls: { name: string; args: Row }[] = [];
+vi.mock("../src/lib/db", () => ({
+  db: () => ({
+    from: query,
+    rpc: async (name: string, args: Row) => (rpcCalls.push({ name, args }), { data: name === "set_queue_team" ? "team-id" : null, error: null }),
+  }),
+  audit: vi.fn(),
+}));
 
 const { helperSession, runCourtAction, setHelper, setResting } = await import("../src/lib/engine");
 const manageRoute = await import("../src/app/api/public/[code]/manage/route");
@@ -88,6 +95,7 @@ const account = { lineId: "U1", name: "Tom", picture: null };
 const sps = () => tables.session_players ?? [];
 
 beforeEach(() => {
+  rpcCalls.length = 0;
   for (const k of Object.keys(tables)) delete tables[k];
   tables.sessions = [{ id: "s1", organizer_id: "o1", share_code: CODE, status: "live", auto_start: false, levels: LEVELS }];
 });
@@ -395,5 +403,61 @@ describe("ไม่พร้อม (พัก) while in several waiting teams", 
     expect(rows.filter((r) => r.team_id === "T3")).toHaveLength(3);
     expect(tables.queue_teams.map((t) => t.id)).toEqual(["T1", "T3"]);
     expect(sps().find((r) => r.player_id === "x")?.status).toBe("resting");
+  });
+});
+
+describe("team_save: organizer picks the pairs", () => {
+  const P = ["1", "2", "3", "4", "5"].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
+  const [a, b, c, d, e] = P;
+  const LV: Record<string, string> = { [a]: "ไก่แจ้", [b]: "ไก่แจ้", [c]: "ลูกเจี๊ยบ", [d]: "ลูกเจี๊ยบ", [e]: "ไก่โอ๊ค" };
+  beforeEach(() => {
+    tables.players = P.map((id) => ({ id, organizer_id: "o1", nickname: id }));
+    tables.session_players = P.map((id, i) => ({ id: `sp-${i}`, session_id: "s1", player_id: id, status: "waiting", arrived: true, level: LV[id], games_played: 0, queued_at: "2026-12-08T10:00:00Z", created_at: i }));
+  });
+  const saved = () => rpcCalls.filter((x) => x.name === "set_queue_team").map((x) => x.args);
+
+  it("teamA/teamB given: passed to set_queue_team exactly as arranged (order kept, no rebalancing)", async () => {
+    await runCourtAction("s1", { type: "team_save", teamId: null, playerIds: [a, b, c, d], teamA: [d, a], teamB: [b, c] });
+    expect(saved()).toEqual([{ p_session: "s1", p_team: null, p_team_a: [d, a], p_team_b: [b, c] }]);
+  });
+
+  it("editing an existing team with sides: same team id, the new pairs", async () => {
+    const T = "00000000-0000-4000-8000-0000000000f1";
+    await runCourtAction("s1", { type: "team_save", teamId: T, playerIds: [a, b, c, e], teamA: [a, e], teamB: [c, b] });
+    expect(saved()).toEqual([{ p_session: "s1", p_team: T, p_team_a: [a, e], p_team_b: [c, b] }]);
+  });
+
+  it("helper via the manage API: sides are kept", async () => {
+    tables.players.find((p) => p.id === a)!.line_user_id = "U1";
+    tables.session_players.find((r) => r.player_id === a)!.helper = true;
+    playerAccount = account;
+    const r = await manageRoute.POST(
+      new Request("http://x/api", { method: "POST", body: JSON.stringify({ type: "team_save", teamId: null, playerIds: [a, b, c, d], teamA: [c, a], teamB: [d, b] }) }),
+      { params: Promise.resolve({ code: CODE }) },
+    );
+    playerAccount = null;
+    expect(r.status).toBe(200);
+    expect(saved()).toEqual([{ p_session: "s1", p_team: null, p_team_a: [c, a], p_team_b: [d, b] }]);
+  });
+
+  it("sides that don't match the 4 picked: 400 จัดทีมละ 2 คนให้ครบ, nothing saved", async () => {
+    const bad = [
+      { teamA: [a, e], teamB: [c, d] },
+      { teamA: [a, b, c], teamB: [d] },
+      { teamA: [a, a], teamB: [c, d] },
+      { teamA: [a, b], teamB: undefined },
+      { teamA: "x", teamB: [c, d] },
+    ];
+    for (const s of bad)
+      await expect(runCourtAction("s1", { type: "team_save", teamId: null, playerIds: [a, b, c, d], ...s })).rejects.toMatchObject({ status: 400, message: "จัดทีมละ 2 คนให้ครบ" });
+    expect(saved()).toEqual([]);
+  });
+
+  it("no sides: still the balanced split", async () => {
+    await runCourtAction("s1", { type: "team_save", teamId: null, playerIds: [a, b, c, d] });
+    const [x] = saved();
+    const strong = (ids: unknown) => (ids as string[]).filter((id) => id === a || id === b).length;
+    expect(strong(x.p_team_a)).toBe(1);
+    expect(strong(x.p_team_b)).toBe(1);
   });
 });

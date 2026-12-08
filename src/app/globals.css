@@ -183,6 +183,8 @@ label.f { display: block; font-size: 13px; font-weight: 700; margin: 10px 0 6px;
 .wpair .pline { display: flex; align-items: center; gap: 4px; min-height: 24px; font-size: 13px; font-weight: 500; overflow: hidden; }
 .wpair .pline .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wpair .pline .lv { font-size: 10px; padding: 0 5px; min-width: 0; }
+.wpair .pline.mv { min-height: 40px; width: 100%; background: none; border: 0; padding: 0; font: inherit; font-size: 13px; font-weight: 500; color: inherit; text-align: left; cursor: pointer; }
+.wpair .pline.mv .nm { flex: 1; }
 .wpair .psum { font-size: 11px; color: var(--muted); font-weight: 600; margin-top: 2px; text-align: right; }
 .wvs { flex: none; align-self: center; font-size: 11px; font-weight: 800; font-family: var(--font-kanit), "Kanit", sans-serif; }
 .busy-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--wait); margin-left: 2px; flex: none; }

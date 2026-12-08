@@ -388,10 +388,11 @@ export async function setAutoStart(sessionId: string, on: boolean) {
 
 /**
  * + จัดทีมรอ / ✎ แก้ไข: put 4 people (from the queue or on a court, started or รอเริ่ม, even if already in other
- * waiting teams) into a waiting team, split into balanced teams. `teamId` null adds a new team at the back of the
- * queue; otherwise that team is replaced.
+ * waiting teams) into a waiting team. With `sides` the organizer's own pairs are kept as given; without, the server
+ * splits them into balanced teams. `teamId` null adds a new team at the back of the queue; otherwise that team is
+ * replaced.
  */
-export async function saveTeam(sessionId: string, teamId: string | null, playerIds: unknown) {
+export async function saveTeam(sessionId: string, teamId: string | null, playerIds: unknown, sides?: { teamA: unknown; teamB: unknown }) {
   if (teamId !== null) assertId(teamId);
   if (!Array.isArray(playerIds) || playerIds.length !== 4 || new Set(playerIds).size !== 4) throw new HttpError(400, "เลือกให้ครบ 4 คน");
   const ids = playerIds.map(String);
@@ -400,10 +401,27 @@ export async function saveTeam(sessionId: string, teamId: string | null, playerI
   const four = ids.map((id) => players.find((p) => p.playerId === id));
   if (four.some((p) => !p || !canReserve(p))) throw new HttpError(400, "เลือกได้เฉพาะคนที่รอคิว หรืออยู่ในคอร์ท");
   if (four.some((p) => p!.points === null)) throw new HttpError(400, "มีคนที่ยังไม่มีระดับ ตั้งระดับก่อน");
-  const split = bestSplit(four.map((p) => ({ playerId: p!.playerId, points: p!.points })), buildHistory(history));
+  // Sides are all-or-nothing: none -> balanced split; anything else (one side only, null, wrong size) is deliberately a
+  // 400 rather than a silent fallback to the balanced split.
+  const split =
+    sides && (sides.teamA !== undefined || sides.teamB !== undefined)
+      ? manualSplit(ids, sides.teamA, sides.teamB)
+      : bestSplit(four.map((p) => ({ playerId: p!.playerId, points: p!.points })), buildHistory(history));
   const ok = check(await db().rpc("set_queue_team", { p_session: sessionId, p_team: teamId, p_team_a: split.teamA, p_team_b: split.teamB })) as string | null;
   if (!ok) throw new HttpError(409, BUSY);
   await autoFill(sessionId);
+}
+
+/** The organizer's own pairs: 2 + 2 valid ids that are exactly the 4 picked. */
+function manualSplit(ids: string[], teamA: unknown, teamB: unknown) {
+  const bad = () => new HttpError(400, "จัดทีมละ 2 คนให้ครบ");
+  if (!Array.isArray(teamA) || !Array.isArray(teamB) || teamA.length !== 2 || teamB.length !== 2) throw bad();
+  const a = teamA.map(String);
+  const b = teamB.map(String);
+  const all = new Set([...a, ...b]);
+  if (all.size !== 4 || ids.some((id) => !all.has(id))) throw bad();
+  [...a, ...b].forEach(assertId);
+  return { teamA: a, teamB: b };
 }
 
 /** ▲ / ▼: swap a waiting team with its neighbour. */
@@ -825,7 +843,7 @@ export async function runCourtAction(id: string, b: Record<string, unknown>): Pr
       await cancelGame(id, String(b.matchId));
       break;
     case "team_save":
-      await saveTeam(id, b.teamId ? String(b.teamId) : null, b.playerIds);
+      await saveTeam(id, b.teamId ? String(b.teamId) : null, b.playerIds, { teamA: b.teamA, teamB: b.teamB });
       break;
     case "team_move":
       await moveQueueTeam(id, String(b.teamId), Number(b.dir));
