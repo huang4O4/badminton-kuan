@@ -6,8 +6,11 @@ import { Av, LevelsProvider, Lv, thaiDate, timeRange } from "@/components/ui";
 import { LevelPicker } from "@/components/level-picker";
 import { canEndMatch } from "@/lib/player-flow";
 import { HOME_LABEL, notReadyLabel } from "@/lib/ready";
+import { myStatus } from "@/lib/my-status";
+import { skipLabel } from "@/lib/reservations";
 import Splash from "@/components/splash";
-import { RankTab, Tabs, type Tab } from "@/components/rank";
+import { InfoSheet, RankTab, Tabs, type Tab } from "@/components/rank";
+import { rankEntryFor } from "@/lib/rank-entry";
 import type { CourtView, SessionInfo, SessionState, Viewer } from "@/lib/types";
 
 type PublicState = Omit<SessionState, "session"> & { session: Omit<SessionInfo, "id"> };
@@ -26,6 +29,9 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
   const [tab, setTab] = useState<Tab>("queue");
   const [toast, setToast] = useState("");
   const [homeAsk, setHomeAsk] = useState(false);
+  const [viewing, setViewing] = useState<string | null>(null);
+  // re-read on every update so the sheet shows live stats; a player only on a court card still gets a zero-stat sheet
+  const viewingEntry = viewing ? rankEntryFor(st, viewing, st.courts.flatMap((c) => (c.match ? [...c.match.teamA, ...c.match.teamB] : [])).find((p) => p.playerId === viewing)) : null;
   /** ready = พร้อม / ไม่พร้อม; "home" = ไม่ไหวเลี้ยว (after the confirm sheet) */
   async function setReady(ready: boolean | "home") {
     setBusy(true);
@@ -59,6 +65,24 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
       setTimeout(() => setToast(""), 2500);
     }
   }
+  /** ▶ เริ่มเกม on a รอเริ่ม court (one of the 4 or the organizer); `el` = the pressed button, spins while saving */
+  async function startGame(matchId: string, el: HTMLButtonElement) {
+    el.setAttribute("data-loading", "");
+    setBusy(true);
+    try {
+      const r = await fetch(`/api/public/${code}/start`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ matchId }) });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error ?? "เกิดข้อผิดพลาด");
+      setSt(data.state as PublicState);
+      setToast(data.started ? "▶ เริ่มเกมแล้ว เล่นให้สนุก!" : "เกมนี้เริ่มไปแล้ว");
+    } catch (e) {
+      setToast((e as Error).message);
+    } finally {
+      el.removeAttribute("data-loading");
+      setBusy(false);
+      setTimeout(() => setToast(""), 2500);
+    }
+  }
   useEffect(() => {
     let stop = false;
     const tick = async () => {
@@ -84,6 +108,8 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
     };
   }, [code]);
   const s = st.session;
+  const meId = me?.playerId;
+  const nameOf = (id: string) => st.players.find((p) => p.playerId === id)?.nickname ?? "?";
   return (
     <LevelsProvider levels={s.levels}>
       <div className="pv">
@@ -91,7 +117,7 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
       <div className="top">
         <div className="top-row">
           <div className="titles">
-            <p>👀 ดูอย่างเดียว · {me || viewer.isOrganizer ? "กดจบเกมของคุณได้ · " : ""}{online ? "อัปเดตสด" : "ออฟไลน์ กำลังลองใหม่…"}</p>
+            <p className="pv-live" role="status">{online ? <><span className="dot" aria-hidden />สด</> : "ออฟไลน์ กำลังลองใหม่…"}</p>
             <h1>{s.name}</h1>
             <p>{[s.location, `${thaiDate(s.play_date)} ${timeRange(s.start_time, s.end_time)}`].filter(Boolean).join(" · ")}</p>
           </div>
@@ -107,13 +133,9 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
       <div className="wrap" style={{ paddingBottom: 30 }}>
         {s.status !== "scheduled" && <Tabs tab={tab} onTab={setTab} />}
         {me && viewer.account && tab === "queue" && s.status !== "ended" && (
-          <MeBar st={st} name={me.nickname} picture={viewer.account.picture} playerId={me.playerId} code={code} busy={busy} onReady={setReady} onHome={() => setHomeAsk(true)} />
+          <MeBar st={st} nameOf={nameOf} name={me.nickname} picture={viewer.account.picture} playerId={me.playerId} code={code} busy={busy} onReady={setReady} onHome={() => setHomeAsk(true)} onStart={startGame} />
         )}
         {s.status !== "scheduled" && tab === "rank" ? <RankTab st={st} /> : (<>
-        <div className="card row">
-          <b>ค่าใช้จ่าย คนละ {baht(st.perPerson)} บาท</b>
-          <span className="mut">{st.headcount} คน · คอร์ท {s.court_numbers.join(", ")}</span>
-        </div>
         {s.status === "scheduled" && (
           <div className="card">
             <b>ยังไม่เริ่มก๊วน</b>
@@ -125,15 +147,15 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
         )}
         {s.status === "ended" && <div className="card"><b>ก๊วนนี้จบแล้ว</b><p className="mut">เล่นทั้งหมด {st.gamesFinished} เกม</p></div>}
         {s.status === "live" &&
-          st.courts.map((c) => (
-            <CourtCard key={c.courtNo} court={c} emptyText="คอร์ทว่าง · รอผู้จัดจัดคู่">
-              {c.match && !c.match.started && (
-                <p className="mut" style={{ marginTop: 8 }}>
-                  {c.match.busy.length
-                    ? `⏳ รอ ${c.match.busy.map((b) => st.players.find((p) => p.playerId === b.playerId)?.nickname ?? "?").join(", ")} เล่นจบก่อนเริ่มเกม`
-                    : "รอผู้จัดกดเริ่มเกม"}
-                </p>
-              )}
+          myCourtsFirst(st.courts, meId).map((c) => (
+            <CourtCard key={c.courtNo} court={c} meId={meId} onViewPlayer={(p) => setViewing(p.playerId)} emptyText="คอร์ทว่าง · รอผู้จัดจัดคู่">
+              {c.match && !c.match.started && (c.match.busy.length ? (
+                <p className="mut" style={{ marginTop: 8 }}>{`⏳ รอ ${c.match.busy.map((b) => nameOf(b.playerId)).join(", ")} เล่นจบก่อนเริ่มเกม`}</p>
+              ) : canEnd(c) ? (
+                <button className="btn ok" style={{ marginTop: 12 }} disabled={busy} onClick={(e) => startGame(c.match!.id, e.currentTarget)}>▶ เริ่มเกม</button>
+              ) : (
+                <p className="mut" style={{ marginTop: 8 }}>รอผู้เล่นหรือผู้จัดกดเริ่มเกม</p>
+              ))}
               {c.match?.started && canEnd(c) && (
                 <button className="btn red" style={{ marginTop: 12 }} disabled={busy} onClick={() => setEndCourt(c.courtNo)}>จบเกม</button>
               )}
@@ -142,24 +164,28 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
         {s.status === "live" && st.teams.length > 0 && (
           <>
             <div className="h">คิวทีมรอ</div>
-            <TeamQueueCard teams={st.teams} players={st.players} />
+            <TeamQueueCard teams={st.teams} players={st.players} meId={meId} />
           </>
         )}
         {s.status === "live" && (
           <>
             <div className="h">คิวผู้เล่น</div>
-            <QueueCard queue={st.queue} />
+            <QueueCard queue={st.queue} meId={meId} />
           </>
         )}
         {s.status === "live" && st.resting.length > 0 && (
           <div className="card">
             <div className="row"><b>ไม่พร้อม ({st.resting.length})</b><span className="mut">ไม่ถูกจัดลงคอร์ท</span></div>
-            {st.resting.map((p) => (
-              <div className="q nr" key={p.id}><Av name={p.nickname} src={p.pictureUrl} /><Lv level={p.level} /><span style={{ flex: 1 }}>{p.nickname}</span><span className="tagnr">{notReadyLabel(p.arrived)}</span></div>
-            ))}
+            {st.resting.map((p) => {
+              const mine = !!meId && p.playerId === meId;
+              return (
+                <div className={`q nr${mine ? " is-me" : ""}`} key={p.id}><Av name={p.nickname} src={p.pictureUrl} /><Lv level={p.level} /><span style={{ flex: 1 }}>{p.nickname}</span>{mine && <span className="me-tag">คุณ</span>}<span className="tagnr">{notReadyLabel(p.arrived)}</span></div>
+              );
+            })}
           </div>
         )}
-        {s.status !== "scheduled" && <GamesCard players={st.players} />}
+        {s.status !== "scheduled" && <GamesCard players={st.players} meId={meId} />}
+        <p className="pv-cost">ค่าใช้จ่าย คนละ <b>{baht(st.perPerson)}</b> บาท · {st.headcount} คน · คอร์ท {s.court_numbers.join(", ")}</p>
         </>)}
       </div>
       {endCourt !== null && st.courts.find((c) => c.courtNo === endCourt)?.match?.started && (
@@ -203,6 +229,7 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
           </div>
         </div>
       )}
+      {viewingEntry && <InfoSheet r={viewingEntry} total={st.rank.ranked.length} close={() => setViewing(null)} />}
       {toast && <div className="toast">{toast}</div>}
       </div>
     </LevelsProvider>
@@ -213,7 +240,7 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
  * My status bar (my name): where you are now and your own status buttons (locked while a game you're in has started):
  * ยังไม่มา → พร้อมเล่น · พร้อม / พัก → ไม่พร้อม | พร้อมเล่น | ไม่ไหวเลี้ยว · กลับบ้าน (left) → no buttons (organizer's กลับมา).
  */
-function MeBar({ st, name, picture, playerId, code, busy, onReady, onHome }: { st: PublicState; name: string; picture: string | null; playerId: string; code: string; busy: boolean; onReady: (ready: boolean) => void; onHome: () => void }) {
+function MeBar({ st, nameOf, name, picture, playerId, code, busy, onReady, onHome, onStart }: { st: PublicState; nameOf: (id: string) => string; name: string; picture: string | null; playerId: string; code: string; busy: boolean; onReady: (ready: boolean) => void; onHome: () => void; onStart: (matchId: string, el: HTMLButtonElement) => void }) {
   const sp = st.players.find((p) => p.playerId === playerId);
   const court = st.courts.find((c) => c.match && [...c.match.teamA, ...c.match.teamB].some((p) => p.playerId === playerId));
   const home = sp?.status === "left";
@@ -221,28 +248,44 @@ function MeBar({ st, name, picture, playerId, code, busy, onReady, onHome }: { s
   const playing = st.courts.some((c) => c.match?.started && [...c.match.teamA, ...c.match.teamB].some((p) => p.playerId === playerId));
   const ready = sp?.status === "waiting" || (sp?.status === "playing" && !playing);
   const notArrived = !sp || (sp.status === "resting" && !sp.arrived); // also: in the roster but not in this ก๊วน yet
-  const queueNo = st.queue.findIndex((p) => p.playerId === playerId) + 1;
-  const where = home
-    ? "กลับบ้านแล้ว · ให้ผู้จัดกดกลับมาให้ถ้าจะเล่นต่อ"
-    : !inSession
-    ? "ยังไม่อยู่ในก๊วนนี้ · กดพร้อมเล่นเพื่อเข้าก๊วน"
-    : court ? `${court.match!.started ? "กำลังเล่น" : "รอเริ่ม"} · คอร์ท ${court.label}`
-    : ready ? (queueNo > 0 ? `รอคิว · ลำดับที่ ${queueNo}` : "รอคิว")
-    : notArrived ? "ยังไม่มา · ระบบจะไม่จัดคุณลงคอร์ท" : "พักอยู่ · ระบบข้ามคุณไปก่อน";
+  const ms = myStatus(st, playerId);
+  const waitText = (w: { playerId: string; courtNo: number }[]) => skipLabel(w.map((b) => ({ name: nameOf(b.playerId), courtNo: b.courtNo })));
+  /** big headline + sub-line; tone picks the card colour */
+  const head: { tone: "go" | "play" | "next" | "queue" | "idle"; h: string; sub: string } =
+    ms.kind === "home" ? { tone: "idle", h: "กลับบ้านแล้ว", sub: "ให้ผู้จัดกดกลับมาให้ถ้าจะเล่นต่อ" }
+    : ms.kind === "none" ? { tone: "idle", h: "ยังไม่อยู่ในก๊วนนี้", sub: "กดพร้อมเล่นเพื่อเข้าก๊วน" }
+    : ms.kind === "court" ? (ms.started
+      ? { tone: "play", h: `กำลังเล่น · คอร์ท ${ms.label}`, sub: "จบเกมแล้วกดบันทึกผลที่การ์ดคอร์ท" }
+      : { tone: "go", h: `ถึงตาคุณ! ไปคอร์ท ${ms.label}`, sub: ms.waitingFor.length ? `${waitText(ms.waitingFor)} เล่นจบก่อนเริ่มเกม` : "พร้อมแล้ว กดเริ่มเกมเมื่อถึงคอร์ท" })
+    : ms.kind === "resting" ? (ms.arrived
+      ? { tone: "idle", h: "พักอยู่", sub: "ระบบข้ามคุณไปก่อน" }
+      : { tone: "idle", h: "ยังไม่มา", sub: "ระบบจะไม่จัดคุณลงคอร์ท" })
+    : ms.kind === "team" ? { tone: "next", h: `ทีมถัดไป #${ms.no}`, sub: ms.ready ? "ลงคอร์ทแรกที่ว่าง" : ms.waitingFor.length ? `${waitText(ms.waitingFor)} · คงลำดับไว้` : "ข้ามชั่วคราว · คงลำดับไว้" }
+    : ms.kind === "queue" ? { tone: "queue", h: `คิวที่ ${ms.n}`, sub: "รอจัดเข้าทีม · เกมน้อยขึ้นก่อน" }
+    : { tone: "queue", h: "รอคิว", sub: "รอจัดลงคอร์ท" };
+  /** my รอเริ่ม game with nobody still playing elsewhere: I can start it myself */
+  const startable = ms.kind === "court" && !ms.started && court?.match && !court.match.started && court.match.busy.length === 0 ? court.match : null;
   const pill = home ? { c: "home", t: HOME_LABEL } : playing ? { c: "ok", t: "กำลังเล่น" } : ready ? { c: "ok", t: "พร้อม" } : { c: "no", t: notReadyLabel(!notArrived) };
   return (
-    <div className="ready-card">
+    <div className={`ready-card me-card ${head.tone}`}>
       <div className="who">
         <Av name={name} src={picture} size="md" />
         <a href={`/profile?from=${code}`} style={{ flex: 1, minWidth: 0, color: "inherit", textDecoration: "none" }}>
-          <b>{name}{sp?.helper && inSession && <span className="helper-tag">🛠 ผู้ช่วย</span>}</b><span className="mut">{where}</span>
+          <b>{name}{sp?.helper && inSession && <span className="helper-tag">🛠 ผู้ช่วย</span>}</b>
         </a>
         {sp && <span className={`stat-pill ${pill.c}`}><span className="d" />{pill.t}</span>}
       </div>
+      <div className="me-status" role="status">
+        <div className="me-h">{head.h}</div>
+        <div className="me-sub">{head.sub}</div>
+      </div>
+      {startable && (
+        <button type="button" className="btn ok" disabled={busy} onClick={(e) => onStart(startable.id, e.currentTarget)}>▶ เริ่มเกม</button>
+      )}
       {sp?.helper && inSession && <a className="helper-link" href={`/s/${code}/manage`}>🛠 จัดการคอร์ท</a>}
       {!home && notArrived && (
         <>
-          <button type="button" className="btn ok-one" disabled={busy} onClick={() => onReady(true)}>✓ พร้อมเล่น</button>
+          <button type="button" className="btn ok" disabled={busy} onClick={() => onReady(true)}>✓ พร้อมเล่น</button>
           <p className="mut" style={{ marginTop: 8, textAlign: "center" }}>มาถึงสนามแล้ว กด <b style={{ color: "var(--ink)" }}>พร้อมเล่น</b></p>
         </>
       )}
@@ -307,4 +350,11 @@ function RegisterSheet({ code, levels, account, close, done }: { code: string; l
       </div>
     </div>
   );
+}
+
+/** The court I'm on first, then the rest in their existing order. */
+function myCourtsFirst(courts: CourtView[], meId: string | undefined): CourtView[] {
+  if (!meId) return courts;
+  const mine = (c: CourtView) => !!c.match && [...c.match.teamA, ...c.match.teamB].some((p) => p.playerId === meId);
+  return [...courts.filter(mine), ...courts.filter((c) => !mine(c))];
 }

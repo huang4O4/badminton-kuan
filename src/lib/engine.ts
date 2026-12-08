@@ -353,12 +353,41 @@ export async function endMatchByShareCode(code: string, matchId: string, winner:
   return { ended: await endMatch(s.id as string, matchId, winner) };
 }
 
+const START_GONE = "เกมนี้เริ่มไปแล้ว หรือคอร์ทเปลี่ยนไปแล้ว";
+
 /** ▶ เริ่มเกม on a court that is waiting to start. Refused while one of the 4 is still in a game on another court. */
 export async function startGame(sessionId: string, matchId: string) {
   assertId(matchId);
   const r = check(await db().rpc("start_game", { p_session: sessionId, p_match: matchId })) as string;
   if (r === "busy") throw new HttpError(409, "ยังมีคนเล่นอยู่คอร์ทอื่น รอเล่นจบ หรือแตะชื่อเพื่อเปลี่ยน");
-  if (r !== "ok") throw new HttpError(409, "เกมนี้เริ่มไปแล้ว หรือคอร์ทเปลี่ยนไปแล้ว");
+  if (r !== "ok") throw new HttpError(409, START_GONE);
+}
+
+/**
+ * Share page: ▶ เริ่มเกม on a รอเริ่ม court. Same rule as endMatchByShareCode: the session's organizer or one of the
+ * 4 players in that game. Already started / no longer on court (someone else got there first) → { started: false }.
+ * Still refused (409) while one of the 4 is playing on another court.
+ */
+export async function startMatchByShareCode(code: string, matchId: string, viewer: Pick<Viewer, "isOrganizer" | "player">) {
+  if (!SHARE_CODE_RE.test(code)) throw new HttpError(404, "ไม่พบก๊วน");
+  assertId(matchId);
+  const s = check(await db().from("sessions").select("id,status").eq("share_code", code).maybeSingle()) as Row | null;
+  if (!s) throw new HttpError(404, "ไม่พบก๊วน");
+  if (s.status !== "live") throw new HttpError(400, "ก๊วนนี้ไม่ได้เปิดอยู่");
+  const m = check(
+    await db().from("matches").select("id,status,started,match_players(player_id)").eq("id", matchId).eq("session_id", s.id as string).maybeSingle(),
+  ) as Row | null;
+  if (!m) throw new HttpError(404, "ไม่พบเกมนี้");
+  const ids = ((m.match_players as Row[] | null) ?? []).map((x) => x.player_id as string);
+  if (!canEndMatch(ids, { isOrganizer: viewer.isOrganizer, playerId: viewer.player?.playerId ?? null })) throw new HttpError(403, "กดเริ่มได้เฉพาะผู้เล่นในเกมนี้");
+  if (m.status !== "playing" || m.started === true) return { started: false };
+  try {
+    await startGame(s.id as string, matchId);
+  } catch (e) {
+    if (e instanceof HttpError && e.message === START_GONE) return { started: false }; // lost a race with another tap
+    throw e;
+  }
+  return { started: true };
 }
 
 /** Take a รอเริ่ม team off the court: they go back to the queue keeping their spot. */

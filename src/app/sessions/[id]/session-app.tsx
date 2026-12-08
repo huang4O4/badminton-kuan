@@ -161,7 +161,7 @@ export default function SessionApp({ initial, self: initialSelf, helperCode }: {
                           <button className="x" style={{ fontSize: 12 }} disabled={busy} onClick={() => confirm(`เอาทีมนี้ออกจากคอร์ท ${c.label}? (กลับไปที่เดิมในคิว)`) && act({ type: "cancel_game", matchId: m.id })}>✕ ยกเลิก</button>
                         </div>
                         <div className="row" style={{ gap: 12 }}>
-                          <button className="btn" style={{ flex: 1 }} disabled={busy || m.busy.length > 0} onClick={() => act({ type: "start_game", matchId: m.id })}>▶ เริ่มเกม</button>
+                          <button className="btn ok" style={{ flex: 1 }} disabled={busy || m.busy.length > 0} onClick={() => act({ type: "start_game", matchId: m.id })}>▶ เริ่มเกม</button>
                         </div>
                       </>
                     )}
@@ -213,8 +213,8 @@ export default function SessionApp({ initial, self: initialSelf, helperCode }: {
           </>
         )}
         {!helper && <button
-          className="btn sm"
-          style={{ background: "none", color: "#c44", marginTop: 12 }}
+          className="btn sm warn"
+          style={{ marginTop: 12 }}
           onClick={async () => {
             if (!confirm(`ลบก๊วน “${s.name}” และประวัติทั้งหมด?`)) return;
             await api(`/api/sessions/${sid}`, "DELETE").then(() => router.push("/home")).catch((e) => flash(e.message));

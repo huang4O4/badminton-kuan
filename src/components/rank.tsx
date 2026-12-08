@@ -43,8 +43,8 @@ function RankItem({ r, onTap }: { r: RankEntry; onTap: () => void }) {
   );
 }
 
-/** Player info: rank, wins, losses, total matches, win rate (this ก๊วน only). */
-function InfoSheet({ r, total, close }: { r: RankEntry; total: number; close: () => void }) {
+/** Player info: rank, wins, losses, total matches, win rate (this ก๊วน only). `total` = number of ranked players. */
+export function InfoSheet({ r, total, close }: { r: RankEntry; total: number; close: () => void }) {
   return (
     <div className="sheet-bg" onClick={close}>
       <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
