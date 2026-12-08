@@ -42,9 +42,13 @@ export function createFakeDb(opts?: { tables?: Record<string, Row[]>; rpc?: Reco
     const embed = (r: Row): Row => {
       const out = { ...r };
       if (!cols) return out;
-      if (cols.includes("match_players(")) out.match_players = rows("match_players").filter((x) => x.match_id === r.id);
-      if (cols.includes("queue_team_players(")) out.queue_team_players = rows("queue_team_players").filter((x) => x.team_id === r.id);
-      if (cols.includes("players(") && table === "session_players") out.players = rows("players").find((p) => p.id === r.player_id) ?? null;
+      // embedded rows are copies, as PostgREST returns them (a later update must not change what was read)
+      if (cols.includes("match_players(")) out.match_players = rows("match_players").filter((x) => x.match_id === r.id).map((x) => ({ ...x }));
+      if (cols.includes("queue_team_players(")) out.queue_team_players = rows("queue_team_players").filter((x) => x.team_id === r.id).map((x) => ({ ...x }));
+      if (cols.includes("players(") && table === "session_players") {
+        const p = rows("players").find((x) => x.id === r.player_id);
+        out.players = p ? { ...p } : null;
+      }
       return out;
     };
 

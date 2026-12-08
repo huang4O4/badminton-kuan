@@ -68,6 +68,8 @@ export interface SessionInfo {
   share_code: string;
   status: "scheduled" | "live" | "ended";
   auto_start: boolean;
+  /** แจ้งเตือน LINE on for this round (off by default; switched off when the ก๊วน ends) */
+  line_notify: boolean;
   /** รีเซ็ตแรงค์ time; games that ended before it don't count for the ranking (null = never reset) */
   rank_reset_at: string | null;
   /** ระดับมือ of this ก๊วน, weakest → strongest (set on create, fixed) */

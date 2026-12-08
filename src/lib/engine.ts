@@ -13,9 +13,10 @@ import { FULL_ERROR, isFull, newSessionPlayerRow, registeredLevel, type RosterLe
 import { grantError, isActiveHelper, isHelperAction, NOT_HELPER } from "./helper";
 import { canEndMatch, SHARE_CODE_RE, type LineProfile } from "./player-flow";
 import { moveTeam, pickNext, queuedIds, teamIsReady, withoutClaimed, type QueueTeam } from "./team-queue";
+import { notifyLater } from "./line-notify";
 import type { CourtView, FinishedGame, QueueTeamView, RankEntry, SessionInfo, SessionPlayerView, SessionState, Viewer } from "./types";
 
-const SESSION_COLS = "id,organizer_id,name,play_date,start_time,end_time,location,courts,court_numbers,total_price,share_code,status,auto_start,rank_reset_at,levels,updated_at";
+const SESSION_COLS = "id,organizer_id,name,play_date,start_time,end_time,location,courts,court_numbers,total_price,share_code,status,auto_start,line_notify,rank_reset_at,levels,updated_at";
 
 type Row = Record<string, unknown>;
 
@@ -198,6 +199,7 @@ export async function buildState(sessionRow: Row): Promise<SessionState> {
     share_code: sessionRow.share_code as string,
     status: sessionRow.status as SessionInfo["status"],
     auto_start: sessionRow.auto_start === true,
+    line_notify: sessionRow.line_notify === true,
     rank_reset_at: resetAt,
     levels: sessionLevels(sessionRow.levels),
     updated_at: sessionRow.updated_at as string,
@@ -277,6 +279,7 @@ export async function fillCourts(sessionId: string, only?: number[]): Promise<nu
         break;
       }
       filled.push(court);
+      notifyLater(sessionId, matchId, ids); // LINE ถึงคิวคุณแล้ว to the 4 (team A then B), after the response
       // the 4 are now playing, so another team sharing one of them is not ready and waits for a later court
       for (const pid of ids) Object.assign(pool.find((x) => x.playerId === pid)!, { status: "playing", busy: false });
       teams = withoutClaimed(teams, teamId);
@@ -413,6 +416,11 @@ export async function setAutoStart(sessionId: string, on: boolean) {
   if (on) await fillCourts(sessionId);
 }
 
+/** แจ้งเตือน LINE for this round (super_admin only, checked by the route). Only the flag: courts are not filled. */
+export async function setLineNotify(sessionId: string, on: boolean): Promise<void> {
+  check(await db().from("sessions").update({ line_notify: on }).eq("id", sessionId));
+}
+
 /**
  * + จัดทีมรอ / ✎ แก้ไข: put 4 people (from the queue or on a court, started or รอเริ่ม, even if already in other
  * waiting teams) into a waiting team. With `sides` the organizer's own pairs are kept as given; without, the server
@@ -492,6 +500,8 @@ export async function swapPlayer(sessionId: string, matchId: string, outPlayerId
     await setSP(pin.id, { status: pin.status, queued_at: pin.queuedAt }); // undo, match changed under us
     throw new HttpError(409, BUSY);
   }
+  // swapped into a รอเริ่ม game: only the incoming player is newly placed (a started game sends nothing)
+  if (live.started === false) notifyLater(sessionId, matchId, [inPlayerId]);
   // the incoming player keeps their planned waiting teams; those teams are skipped until they are free again
   // still in a game on another court (was lined up here from a waiting team): stays there, not back to the queue
   const stillOnCourt = (await loadLiveMatches(sessionId)).some((m) => m.match_players.some((x) => x.player_id === outPlayerId));
@@ -613,12 +623,26 @@ export async function addSelf(user: Organizer, sessionId: string, input: { nickn
     check(await db().from("players").update({ nickname, picture_url: user.picture_url }).eq("id", mine.id));
   } else {
     mine = check(
-      await db().from("players").insert({ organizer_id: user.id, nickname, line_user_id: user.line_user_id, line_name: user.display_name, picture_url: user.picture_url }).select(cols).single(),
+      await db()
+        .from("players")
+        .insert({ organizer_id: user.id, nickname, line_user_id: user.line_user_id, line_name: user.display_name, picture_url: user.picture_url, line_friend: await friendForNewRow(user.line_user_id) })
+        .select(cols)
+        .single(),
     ) as RosterLevel & { nickname: string };
   }
   await insertSessionPlayers(sessionId, [mine], levels, new Map([[mine.id, input.level]]));
   await autoFill(sessionId);
   return mine.id;
+}
+
+/**
+ * line_friend for a NEW players row: the LINE login's friend claim when it says true, else inherited from any existing
+ * row with the same LINE id (any organizer) that is already a friend. A later follow / unfollow webhook updates it.
+ */
+async function friendForNewRow(lineUserId: string, claim?: boolean): Promise<boolean> {
+  if (claim === true) return true;
+  const rows = check(await db().from("players").select("id").eq("line_user_id", lineUserId).eq("line_friend", true).limit(1)) as Row[];
+  return rows.length > 0;
 }
 
 /** Self-join only: refuse when the ก๊วน already has SELF_JOIN_CAP players who haven't left. */
@@ -670,7 +694,7 @@ export async function resetRank(sessionId: string) {
 export async function endSession(sessionId: string) {
   for (const m of await loadLiveMatches(sessionId)) await finishMatch(sessionId, m.id, m.started === false ? "cancelled" : "finished");
   check(await db().from("queue_teams").delete().eq("session_id", sessionId));
-  check(await db().from("sessions").update({ status: "ended" }).eq("id", sessionId));
+  check(await db().from("sessions").update({ status: "ended", line_notify: false }).eq("id", sessionId));
   check(await db().from("session_players").update({ status: statusAfterClose("waiting") }).eq("session_id", sessionId).neq("status", "left"));
 }
 
@@ -767,7 +791,11 @@ export async function registerPlayer(code: string, account: LineProfile, input: 
     const taken = check(await db().from("players").select("id").eq("organizer_id", org).eq("nickname", nickname).maybeSingle()) as Row | null;
     if (taken) throw new HttpError(400, "ชื่อเล่นนี้มีในก๊วนแล้ว ลองชื่ออื่น");
     mine = check(
-      await db().from("players").insert({ organizer_id: org, nickname, level: input.level, level_session_id: sid, line_user_id: account.lineId, line_name: account.name, picture_url: account.picture }).select(cols).single(),
+      await db()
+        .from("players")
+        .insert({ organizer_id: org, nickname, level: input.level, level_session_id: sid, line_user_id: account.lineId, line_name: account.name, picture_url: account.picture, line_friend: await friendForNewRow(account.lineId, account.friend) })
+        .select(cols)
+        .single(),
     ) as RosterLevel;
   }
   if (ended) return; // roster only: an ended ก๊วน takes no new players

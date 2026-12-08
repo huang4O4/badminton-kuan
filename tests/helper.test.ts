@@ -7,7 +7,7 @@ describe("🛠 ผู้ช่วย: allowed actions", () => {
   });
 
   it("everything else stays organizer-only", () => {
-    for (const t of ["start", "end_session", "reopen", "settings", "rank_reset", "auto_start", "rest", "level", "remove", "rejoin", "add", "add_self", "helper", "delete", undefined, 1])
+    for (const t of ["start", "end_session", "reopen", "settings", "rank_reset", "auto_start", "rest", "level", "remove", "rejoin", "add", "add_self", "helper", "line_notify", "delete", undefined, 1])
       expect(isHelperAction(t)).toBe(false);
   });
 });

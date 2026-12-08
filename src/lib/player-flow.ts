@@ -20,6 +20,8 @@ export interface LineProfile {
   lineId: string;
   name: string | null;
   picture: string | null;
+  /** LINE OA friendship at login (JWT claim); undefined when unknown */
+  friend?: boolean;
 }
 
 /** Minimal slice of the Supabase client used by the player login. */
