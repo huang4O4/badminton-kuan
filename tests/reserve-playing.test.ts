@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { nextAutoFour, type QueuePlayer } from "../src/lib/pairing";
-import { busyCourtOf, busyHint, busyInMatch, canReserve, liveCourtOf, reservableGroups, skipLabel, type LiveRow } from "../src/lib/reservations";
+import { busyCourtOf, busyHint, busyInMatch, canReserve, reservableGroups, skipLabel, type LiveRow } from "../src/lib/reservations";
 type Level = "BG" | "N" | "S" | "P";
 const PTS: Record<Level, number> = { BG: 1, N: 2, S: 3, P: 4 };
 
@@ -41,8 +41,19 @@ describe("waiting team (ทีมรอ) with players still on court", () => {
     expect(c.get("k")).toBe(3);
   });
 
+  it("the picker keeps the รอคิว group first even when the queue is empty, and drops a court whose people all appeared earlier", () => {
+    const sp = (id: string, status: string) => ({ playerId: id, status });
+    const courts = [
+      { label: 2, match: { started: true, teamA: [sp("x", "playing"), sp("y", "playing")], teamB: [sp("z", "playing"), sp("w", "playing")] } },
+      { label: 3, match: { started: false, teamA: [sp("x", "playing"), sp("y", "playing")], teamB: [sp("z", "playing"), sp("w", "playing")] } },
+    ];
+    const g = reservableGroups([], courts);
+    expect(g.map((x) => x.label)).toEqual(["รอคิว", "กำลังเล่นคอร์ท 2"]);
+    expect(g[0].players).toEqual([]);
+  });
+
   it("busy players are found on started and รอเริ่ม courts, and the skip label names them", () => {
-    const on = liveCourtOf(live);
+    const on = busyCourtOf(live);
     expect(on.get("x")).toBe(2);
     expect(on.get("k")).toBe(3);
     expect(skipLabel([{ name: "บอล", courtNo: 1 }])).toBe("รอ บอล (คอร์ท 1)");

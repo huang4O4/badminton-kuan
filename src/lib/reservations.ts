@@ -70,13 +70,6 @@ export function reservableGroups<T extends { playerId: string; status: string }>
   return groups;
 }
 
-/** player -> court of the live match (started or รอเริ่ม) they are on. */
-export function liveCourtOf(live: LiveRow[]): Map<string, number> {
-  const m = new Map<string, number>();
-  for (const x of live) for (const mp of x.match_players) if (!m.has(mp.player_id) || x.started !== false) m.set(mp.player_id, x.court_no);
-  return m;
-}
-
 /** "รอ บอล (คอร์ท 1)" / "รอ บอล, ต้า (คอร์ท 1, 2)" for a skipped waiting team. */
 export function skipLabel(busy: { name: string; courtNo: number }[]): string {
   const courts = [...new Set(busy.map((b) => b.courtNo))].sort((a, b) => a - b);

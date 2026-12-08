@@ -131,7 +131,7 @@ export default function SessionApp({ initial, self: initialSelf, helperCode }: {
                   <CourtCard
                     key={c.courtNo}
                     court={c}
-                    emptyText={<>คอร์ทว่าง<br /><span style={{ fontSize: 12 }}>{st.teams.some((t) => t.ready) ? "กดจัดคู่ เพื่อดึงทีมถัดไปที่พร้อม" : st.queue.filter((p) => !p.queuedTeam).length >= 4 ? "กดจัดคู่ เพื่อดึง 4 คนแรกจากคิว" : "รอผู้เล่นในคิวครบ 4 คน"}</span></>}
+                    emptyText={<>คอร์ทว่าง<br /><span style={{ fontSize: 12 }}>{st.teams.some((t) => t.ready) ? "กดจัดคู่ เพื่อดึงทีมถัดไปที่พร้อม" : st.queue.filter((p) => !p.queuedTeams.length).length >= 4 ? "กดจัดคู่ เพื่อดึง 4 คนแรกจากคิว" : "รอผู้เล่นในคิวครบ 4 คน"}</span></>}
                     onTapPlayer={m ? (p) => setSheet({ edit: { matchId: m.id, out: p } }) : undefined}
                   >
                     {!m && (
@@ -498,7 +498,7 @@ function EditSheet({ st, matchId, out, act, close }: { st: SessionState; matchId
                 <span style={{ flex: 1, minWidth: 0 }}>
                   {p.nickname}
                   <span className="mut" style={{ display: "block" }}>
-                    {p.status === "resting" ? `${notReadyLabel(p.arrived)} · ` : p.queuedTeam ? `📌 ทีมถัดไป #${st.teams.find((t) => t.id === p.queuedTeam)?.no ?? "?"} · ` : ""}
+                    {p.status === "resting" ? `${notReadyLabel(p.arrived)} · ` : p.queuedTeams.length ? `📌 ทีมถัดไป #${p.queuedTeams.map((id) => st.teams.find((t) => t.id === id)?.no ?? "?").join(", #")} · ` : ""}
                     ทีม {inA ? "A" : "B"} = {myPts + pt(p)} แต้ม · อีกทีม {otherPts}
                   </span>
                 </span>
@@ -514,17 +514,23 @@ function EditSheet({ st, matchId, out, act, close }: { st: SessionState; matchId
   );
 }
 
-/** + จัดทีมรอ / ✎ แก้ไข: pick 4 from the queue or from people still playing; the server splits them into balanced teams. */
+/**
+ * + จัดทีมรอ / ✎ แก้ไข: pick 4 from the queue or from people on a court (even if already in other waiting teams);
+ * the server splits them into balanced teams.
+ */
 function ReserveSheet({ st, team, act, close }: { st: SessionState; team: QueueTeamView | null; act: Act; close: () => void }) {
   const current = team ? [...team.teamA, ...team.teamB].map((p) => p.playerId) : [];
   const [pick, setPick] = useState<string[]>(current);
-  const groups = reservableGroups(st.queue, st.courts, team?.id ?? null);
+  const groups = reservableGroups(st.queue, st.courts);
   const total = groups.reduce((a, g) => a + g.players.length, 0);
   const toggle = (id: string) => setPick((x) => (x.includes(id) ? x.filter((y) => y !== id) : x.length < 4 ? [...x, id] : x));
   const chosen = pick.map((id) => st.players.find((p) => p.playerId === id)!).filter(Boolean);
+  /** "#1, #3": the player's other waiting teams (not the one being edited) */
+  const otherTeams = (p: SessionPlayerView) =>
+    p.queuedTeams.filter((id) => id !== team?.id).map((id) => `#${st.teams.find((t) => t.id === id)?.no ?? "?"}`).join(", ");
   return (
     <Sheet title={team ? `แก้ไขทีมถัดไป #${team.no}` : "จัดทีมรอ"} close={close}>
-      <p className="mut" style={{ marginBottom: 8 }}>เลือก 4 คนจากคิว หรือคนที่กำลังเล่นอยู่ ระบบจะแบ่งทีมให้แต้มใกล้กัน · ทีมจะต่อท้ายคิวทีมรอ และลงคอร์ทที่ว่างก่อน เมื่อ 4 คนว่างครบ</p>
+      <p className="mut" style={{ marginBottom: 8 }}>เลือก 4 คนจากคิว หรือคนที่อยู่ในคอร์ท (รวมคนที่อยู่ทีมรออื่นแล้ว ใช้วางแผนหลายรอบได้) ระบบจะแบ่งทีมให้แต้มใกล้กัน · ทีมจะต่อท้ายคิวทีมรอ และลงคอร์ทที่ว่างก่อน เมื่อ 4 คนว่างครบ</p>
       <p style={{ marginBottom: 8 }}>
         <b>เลือกแล้ว {pick.length}/4</b>
         {chosen.length > 0 && <span className="mut"> · {chosen.map((p) => p.nickname).join(" · ")} (พลัง {teamPoints(chosen)} แต้ม)</span>}
@@ -538,7 +544,7 @@ function ReserveSheet({ st, team, act, close }: { st: SessionState; team: QueueT
               {g.players.map((p) => (
                 <button className={`q pick${pick.includes(p.playerId) ? " on" : ""}`} key={p.playerId} onClick={() => toggle(p.playerId)}>
                   <Lv level={p.level} /><span style={{ flex: 1 }}>{p.nickname}</span>
-                  <span className="mut">เล่น {p.gamesPlayed} เกม</span>
+                  <span className="mut">เล่น {p.gamesPlayed} เกม{otherTeams(p) ? ` · อยู่ทีม ${otherTeams(p)}` : ""}</span>
                   <span className="pill" style={pick.includes(p.playerId) ? undefined : { background: "#fff" }}>{pick.includes(p.playerId) ? "✓" : "เลือก"}</span>
                 </button>
               ))}
@@ -559,8 +565,8 @@ function QueueMenu({ p, busy, act, close }: { p: SessionPlayerView; busy: boolea
     <div className="sheet-bg" onClick={close}>
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
         <div className="grab" />
-        <p style={{ marginBottom: 12 }}><Lv level={p.level} /> <b style={{ fontSize: 18 }}>{p.nickname}</b> <span className="mut">เล่น {p.gamesPlayed} เกม{p.queuedTeam ? " · อยู่ในทีมรอ" : ""}</span></p>
-        <button className="opt" disabled={busy} onClick={async () => (await act({ type: "rest", spId: p.id, resting: true })) && close()}>😴 ไม่พร้อม (พัก) <span className="mut" style={{ fontFamily: "var(--font-sarabun)" }}>ออกจากคิวชั่วคราว{p.queuedTeam ? " และออกจากทีมรอ" : ""}</span></button>
+        <p style={{ marginBottom: 12 }}><Lv level={p.level} /> <b style={{ fontSize: 18 }}>{p.nickname}</b> <span className="mut">เล่น {p.gamesPlayed} เกม{p.queuedTeams.length ? " · อยู่ในทีมรอ" : ""}</span></p>
+        <button className="opt" disabled={busy} onClick={async () => (await act({ type: "rest", spId: p.id, resting: true })) && close()}>😴 ไม่พร้อม (พัก) <span className="mut" style={{ fontFamily: "var(--font-sarabun)" }}>ออกจากคิวชั่วคราว{p.queuedTeams.length ? " และออกจากทุกทีมรอ" : ""}</span></button>
         <button
           className="opt"
           disabled={busy}

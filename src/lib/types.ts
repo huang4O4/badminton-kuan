@@ -20,8 +20,8 @@ export interface SessionPlayerView {
   /** registered with LINE (can sign in on the share page), so can be made a helper */
   lineLinked: boolean;
   queuedAt: string;
-  /** id of the waiting team ("ทีมถัดไป") this player is lined up in, if any */
-  queuedTeam: string | null;
+  /** ids of the waiting teams ("ทีมถัดไป") this player is lined up in, in queue order (a player may plan several rounds) */
+  queuedTeams: string[];
 }
 
 export interface CourtView {

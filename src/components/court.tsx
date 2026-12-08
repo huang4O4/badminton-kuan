@@ -189,7 +189,7 @@ function QueueRow({ p, i, onMenu }: { p: SessionPlayerView; i: number; onMenu?: 
 
 /** Player queue: people waiting who are not lined up in a waiting team, in pick order. */
 export function QueueCard({ queue, onMenu }: { queue: SessionPlayerView[]; onMenu?: (p: SessionPlayerView) => void }) {
-  const free = queue.filter((p) => !p.queuedTeam);
+  const free = queue.filter((p) => !p.queuedTeams.length);
   return (
     <div className="card">
       <div className="row"><b>ว่างรอ ({free.length})</b><span className="mut">ยังไม่ถูกจัดเข้าทีมรอ · เกมน้อยขึ้นก่อน</span></div>

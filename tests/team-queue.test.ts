@@ -75,6 +75,10 @@ describe("shared waiting-team queue", () => {
     for (const id of [...first.split.teamA, ...first.split.teamB]) pool.find((p) => p.playerId === id)!.status = "playing";
     const rest = withoutClaimed([a, c], "a");
     expect(teamIsReady(rest[0], pool)).toBe(false);
-    expect(pickNext(pool, rest, none, rng)?.teamId ?? null).not.toBe("c");
+    // c waits for o; the court goes to the 4 people in no team instead
+    const next = pickNext(pool, rest, none, rng)!;
+    expect(next.teamId).toBeNull();
+    expect(ids(next.split)).not.toContain("o");
+    expect(ids(next.split)).toEqual(["h", "k", "m", "p"]);
   });
 });

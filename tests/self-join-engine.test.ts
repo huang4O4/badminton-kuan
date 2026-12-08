@@ -62,6 +62,7 @@ function query(table: string) {
     neq: (k: string, v: unknown) => (filters.push((r) => r[k] !== v), q),
     in: (k: string, v: unknown[]) => (filters.push((r) => v.includes(r[k])), q),
     order: () => q,
+    limit: () => q,
     single: () => ((one = "single"), q),
     maybeSingle: () => ((one = "maybe"), q),
     then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(run()).then(res, rej),
@@ -76,7 +77,7 @@ let playerAccount: { lineId: string; name: string | null; picture: string | null
 vi.mock("../src/lib/player-auth", () => ({ getPlayerAccount: async () => playerAccount }));
 vi.mock("../src/lib/db", () => ({ db: () => ({ from: query, rpc: async () => ({ data: null, error: null }) }), audit: vi.fn() }));
 
-const { helperSession, runCourtAction, setHelper } = await import("../src/lib/engine");
+const { helperSession, runCourtAction, setHelper, setResting } = await import("../src/lib/engine");
 const manageRoute = await import("../src/app/api/public/[code]/manage/route");
 const { addSelf, addToSession, organizerSelf, registerPlayer, rejoin, reopenSession, setOwnHome, setOwnReady, startSession, viewerFor } = await import("../src/lib/engine");
 const { FULL_ERROR, SELF_JOIN_CAP } = await import("../src/lib/join");
@@ -375,3 +376,24 @@ describe("🛠 ผู้ช่วย (helper) per ก๊วน", () => {
   });
 });
 
+
+describe("ไม่พร้อม (พัก) while in several waiting teams", () => {
+  it("leaves every team: shared teams keep their other 3, a team of only them is deleted", async () => {
+    const others = ["a", "b", "c", "d", "e", "f"];
+    tables.players = ["x", ...others].map((id) => ({ id, organizer_id: "o1", nickname: id }));
+    tables.session_players = ["x", ...others].map((id, i) => ({ id: `sp-${id}`, session_id: "s1", player_id: id, status: "waiting", arrived: true, level: "ไก่แจ้", games_played: 0, queued_at: "2026-12-08T10:00:00Z", created_at: i }));
+    const members: Record<string, string[]> = { T1: ["x", "a", "b", "c"], T2: ["x"], T3: ["x", "d", "e", "f"] };
+    const tp = (team_id: string, ids: string[]) => ids.map((player_id, i) => ({ session_id: "s1", team_id, player_id, team: i < 2 ? "A" : "B" }));
+    tables.queue_teams = Object.entries(members).map(([id, ids], i) => ({ id, session_id: "s1", position: i + 1, created_at: i, queue_team_players: tp(id, ids) }));
+    tables.queue_team_players = Object.entries(members).flatMap(([id, ids]) => tp(id, ids));
+
+    await setResting("s1", "sp-x", true);
+
+    const rows = tables.queue_team_players;
+    expect(rows.filter((r) => r.player_id === "x")).toEqual([]);
+    expect(rows.filter((r) => r.team_id === "T1")).toHaveLength(3);
+    expect(rows.filter((r) => r.team_id === "T3")).toHaveLength(3);
+    expect(tables.queue_teams.map((t) => t.id)).toEqual(["T1", "T3"]);
+    expect(sps().find((r) => r.player_id === "x")?.status).toBe("resting");
+  });
+});
