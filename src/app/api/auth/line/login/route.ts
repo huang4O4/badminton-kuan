@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import type { NextRequest } from "next/server";
 import { env } from "@/lib/env";
+import { lineConfigured } from "@/lib/line-push";
 import { playerLoginState, SHARE_CODE_RE } from "@/lib/player-flow";
 
 /** Organizer login; with ?player=<share code> it is a player login for that share page instead (see callback). */
@@ -19,5 +20,7 @@ export async function GET(req: NextRequest) {
   url.searchParams.set("state", state);
   url.searchParams.set("scope", "profile openid");
   url.searchParams.set("nonce", nonce);
+  // ask the user to add the LINE OA as a friend during login (turn notifications); only when LINE notify is configured
+  if (lineConfigured()) url.searchParams.set("bot_prompt", "aggressive");
   return Response.redirect(url.toString(), 302);
 }

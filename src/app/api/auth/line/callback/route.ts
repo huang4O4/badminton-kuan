@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createSessionToken, SESSION_COOKIE, sessionCookieOptions } from "@/lib/auth";
 import { audit, db } from "@/lib/db";
 import { env } from "@/lib/env";
+import { syncFriendOnLogin } from "@/lib/line-notify";
 import { createPlayerToken, PLAYER_COOKIE, playerCookieOptions } from "@/lib/player-auth";
 import { completePlayerLogin, loginFlow } from "@/lib/player-flow";
 
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest) {
     }),
   });
   if (!tokenRes.ok) return back("token");
-  const tokens = (await tokenRes.json()) as { id_token?: string };
+  const tokens = (await tokenRes.json()) as { id_token?: string; access_token?: string };
   if (!tokens.id_token) return back("token");
 
   // 2) verify the ID token with LINE (checks signature, audience, expiry, nonce)
@@ -47,6 +48,9 @@ export async function GET(req: NextRequest) {
   const lineId = profile.sub;
   const name = profile.name ?? null;
   const picture = profile.picture ?? null;
+  // LINE OA friendship (always read; friendship_status_changed is ignored). Inline so the share page shows the right
+  // hint right after the redirect. Never throws, 4 s timeout; null = unknown (unconfigured, no token, LINE error).
+  const friend = await syncFriendOnLogin(tokens.access_token, lineId);
 
   // player login: separate from the organizer allowlist; never creates organizers or access requests
   if (flow.kind === "player") {
@@ -56,7 +60,7 @@ export async function GET(req: NextRequest) {
       return back("db");
     }
     const res = NextResponse.redirect(`${env.siteUrl}/s/${flow.code}`, 302);
-    res.cookies.set(PLAYER_COOKIE, await createPlayerToken({ lineId, name, picture }), playerCookieOptions);
+    res.cookies.set(PLAYER_COOKIE, await createPlayerToken({ lineId, name, picture, friend: friend ?? undefined }), playerCookieOptions);
     return res;
   }
 
