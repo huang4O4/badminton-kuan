@@ -5,7 +5,7 @@ import { isSessionLevel, levelPoints, sessionLevels } from "./levels";
 import { bestSplit, buildHistory, perPersonCost, pickFromEveryone, type PastMatch, type QueuePlayer } from "./pairing";
 import { requeueAtStart } from "./queue-reset";
 import { busyCourtOf, busyInMatch, canReserve, inNotStarted, startedCourtOf, type LiveRow } from "./reservations";
-import { courtNumbers, labelOf, parseCourtNumbers } from "./courts";
+import { blockedCourts, blockedError, courtNumbers, courtOrder, parseCourtNumbers } from "./courts";
 import { computeRanking, countsForRank } from "./ranking";
 import { reopenError } from "./reopen";
 import { LEFT_ERROR, ownHomeChange, ownStatusChange, restPlan, statusAfterClose } from "./ready";
@@ -138,28 +138,25 @@ export async function buildState(sessionRow: Row): Promise<SessionState> {
   const pick = (ids: string[]) => ids.map((id) => byPid.get(id)!).filter(Boolean);
   const courtsN = sessionRow.courts as number;
   const nums = courtNumbers(sessionRow.court_numbers, courtsN);
-  const lab = (slot: number) => labelOf(nums, slot);
-  const labBusy = (b: { playerId: string; courtNo: number }[]) => b.map((x) => ({ ...x, courtNo: lab(x.courtNo) }));
   const busyCourt = busyCourtOf(live);
-  const courts: CourtView[] = [];
-  const maxCourt = Math.max(courtsN, ...live.map((m) => m.court_no));
-  for (let c = 1; c <= maxCourt; c++) {
+  // court_no is the real booked number: show the organizer's courts in their order (a game is never moved)
+  const courts: CourtView[] = courtOrder(nums, live.map((m) => m.court_no)).map((c) => {
     const m = live.find((x) => x.court_no === c);
-    courts.push({
+    return {
       courtNo: c,
-      label: lab(c),
+      label: c,
       match: m
         ? {
             id: m.id,
             started: m.started !== false,
             startedAt: m.started_at,
-            busy: labBusy(busyInMatch(live, m.id)),
+            busy: busyInMatch(live, m.id),
             teamA: pick(m.match_players.filter((x) => x.team === "A").map((x) => x.player_id)),
             teamB: pick(m.match_players.filter((x) => x.team === "B").map((x) => x.player_id)),
           }
         : null,
-    });
-  }
+    };
+  });
   const queueOrder = players
     .filter((p) => p.status === "waiting")
     .map((p) => toQueue(p))
@@ -176,13 +173,13 @@ export async function buildState(sessionRow: Row): Promise<SessionState> {
       no: i + 1,
       teamA: pick(t.teamA),
       teamB: pick(t.teamB),
-      busy: ids.filter((id) => byPid.get(id)?.status === "playing" && busyCourt.has(id)).map((id) => ({ playerId: id, courtNo: lab(busyCourt.get(id)!) })),
+      busy: ids.filter((id) => byPid.get(id)?.status === "playing" && busyCourt.has(id)).map((id) => ({ playerId: id, courtNo: busyCourt.get(id)! })),
       ready: teamIsReady(t, pool),
     };
   });
   const idsOf = (m: (typeof finished)[number], t: "A" | "B") => m.match_players.filter((x) => x.team === t).map((x) => x.player_id);
   const resetAt = (sessionRow.rank_reset_at as string | null) ?? null;
-  const history: FinishedGame[] = finished.map((m) => ({ id: m.id, courtNo: lab(m.court_no), endedAt: m.ended_at, winner: m.winner_team, autoClosed: m.auto_closed === true, beforeReset: !countsForRank(m.ended_at, resetAt), teamA: pick(idsOf(m, "A")), teamB: pick(idsOf(m, "B")) }));
+  const history: FinishedGame[] = finished.map((m) => ({ id: m.id, courtNo: m.court_no, endedAt: m.ended_at, winner: m.winner_team, autoClosed: m.auto_closed === true, beforeReset: !countsForRank(m.ended_at, resetAt), teamA: pick(idsOf(m, "A")), teamB: pick(idsOf(m, "B")) }));
   const r = computeRanking(players, finished.filter((m) => countsForRank(m.ended_at, resetAt)).map((m) => ({ winner: m.winner_team, teamA: idsOf(m, "A"), teamB: idsOf(m, "B") })));
   const entry = (x: (typeof r.ranked)[number]): RankEntry => ({ playerId: x.player.playerId, nickname: x.player.nickname, pictureUrl: x.player.pictureUrl, level: x.player.level, wins: x.wins, losses: x.losses, matches: x.matches, winRate: x.winRate, rank: x.rank });
   const rank = { ranked: r.ranked.map(entry), unranked: r.unranked.map(entry) };
@@ -253,7 +250,7 @@ export async function fillCourts(sessionId: string, only?: number[]): Promise<nu
   const filled: number[] = [];
   for (let attempt = 0; attempt < 5; attempt++) {
     const [sRes, players, live, history, teamsNow] = await Promise.all([
-      db().from("sessions").select("courts,status,auto_start").eq("id", sessionId).single(),
+      db().from("sessions").select("courts,court_numbers,status,auto_start").eq("id", sessionId).single(),
       loadPlayers(sessionId),
       loadLiveMatches(sessionId),
       loadHistory(sessionId),
@@ -266,7 +263,7 @@ export async function fillCourts(sessionId: string, only?: number[]): Promise<nu
     let teams = teamsNow;
     const hist = buildHistory(history);
     let conflict = false;
-    for (let court = 1; court <= (s.courts as number); court++) {
+    for (const court of courtNumbers(s.court_numbers, s.courts as number)) {
       if (busy.has(court) || (only && !only.includes(court))) continue;
       const next = pickNext(pool, teams, hist);
       if (!next) continue;
@@ -373,10 +370,11 @@ export async function cancelGame(sessionId: string, matchId: string) {
   await finishMatch(sessionId, matchId, "cancelled");
 }
 
-/** จัดคู่ on an empty court. */
+/** จัดคู่ on an empty court (`court` = its real booked number, one of the session's court_numbers). */
 export async function dealCourt(sessionId: string, court: number) {
-  const c = Math.round(Number(court));
-  if (!(c >= 1 && c <= 10)) throw new HttpError(400, "bad court");
+  const c = Number(court);
+  const s = check(await db().from("sessions").select("courts,court_numbers").eq("id", sessionId).single()) as Row;
+  if (!Number.isInteger(c) || !courtNumbers(s.court_numbers, s.courts as number).includes(c)) throw new HttpError(400, "ไม่มีคอร์ทนี้ในก๊วน");
   const filled = await fillCourts(sessionId, [c]);
   if (!filled.length) throw new HttpError(400, "คนในคิวไม่พอ 4 คน");
 }
@@ -650,13 +648,15 @@ export async function endSession(sessionId: string) {
 export async function updateSettings(sessionId: string, patch: { courts?: number; court_numbers?: unknown; total_price?: number; name?: string; location?: string | null; play_date?: string; start_time?: string | null; end_time?: string | null }) {
   const clean: Row = {};
   if (patch.court_numbers !== undefined) {
-    // one booked number per court slot; − removes the last slot, which must not have a game on it
+    // add / close / reorder / renumber freely; a court with a game (playing or รอเริ่ม) must stay in the list.
+    // Checked here for the message, then again under the session lock by set_court_numbers (a claim may race us).
     const r = parseCourtNumbers(patch.court_numbers);
     if (!r.ok) throw new HttpError(400, r.error);
     const live = await loadLiveMatches(sessionId);
-    if (live.some((m) => m.court_no > r.numbers.length)) throw new HttpError(400, "คอร์ทที่มีเกมอยู่ลบไม่ได้ รอจบเกมก่อน (เปลี่ยนเลขได้)");
-    clean.courts = r.numbers.length;
-    clean.court_numbers = r.numbers;
+    const pre = blockedCourts(r.numbers, live.map((m) => m.court_no));
+    if (pre.length) throw new HttpError(400, blockedError(pre));
+    const blocked = check(await db().rpc("set_court_numbers", { p_session: sessionId, p_numbers: r.numbers })) as number[] | null;
+    if (blocked?.length) throw new HttpError(400, blockedError(blocked));
   }
   if (patch.total_price !== undefined) {
     const t = Number(patch.total_price);

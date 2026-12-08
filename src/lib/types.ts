@@ -25,9 +25,9 @@ export interface SessionPlayerView {
 }
 
 export interface CourtView {
-  /** court slot 1..N (what the API actions take) */
+  /** the real booked court number ("คอร์ท 5"), stored in matches.court_no and taken by the API actions */
   courtNo: number;
-  /** the booked court number shown to people ("คอร์ท 5") */
+  /** what to show: same as courtNo */
   label: number;
   /** null = ว่าง; started false = รอเริ่ม; started true = กำลังเล่น */
   match: null | {
@@ -62,7 +62,7 @@ export interface SessionInfo {
   end_time: string | null;
   location: string | null;
   courts: number;
-  /** booked court number per slot (length = courts) */
+  /** the booked court numbers, in the organizer's order (length = courts) */
   court_numbers: number[];
   total_price: number;
   share_code: string;

@@ -255,16 +255,16 @@ export default function SessionApp({ initial, self: initialSelf, helperCode }: {
       {sheet && typeof sheet === "object" && "menu" in sheet && (
         <QueueMenu p={sheet.menu} busy={busy} close={() => setSheet(null)} act={act} />
       )}
-      {endCourt !== null && st.courts[endCourt - 1]?.match && (
+      {endCourt !== null && st.courts.find((c) => c.courtNo === endCourt)?.match && (
         <ConfirmEnd
-          court={st.courts[endCourt - 1]}
+          court={st.courts.find((c) => c.courtNo === endCourt)!}
           teams={st.teams}
           nextAuto={st.nextAuto}
           players={st.players}
           busy={busy}
           onCancel={() => setEndCourt(null)}
           onConfirm={async (winner) => {
-            const m = st.courts[endCourt - 1].match!;
+            const m = st.courts.find((c) => c.courtNo === endCourt)!.match!;
             setEndCourt(null);
             await act({ type: "end_match", matchId: m.id, winner });
           }}
@@ -443,6 +443,7 @@ function SettingsSheet({ st, act, close }: { st: SessionState; act: Act; close: 
   const s = st.session;
   const [f, setF] = useState({ name: s.name, location: s.location ?? "", play_date: s.play_date, start_time: s.start_time?.slice(0, 5) ?? "", end_time: s.end_time?.slice(0, 5) ?? "", total_price: String(s.total_price) });
   const [nums, setNums] = useState(s.court_numbers.map(String));
+  // real court numbers that have a game (playing or รอเริ่ม): locked in the editor, the server refuses removing them
   const playing = new Set(st.courts.filter((c) => c.match).map((c) => c.courtNo));
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
   return (
@@ -451,7 +452,7 @@ function SettingsSheet({ st, act, close }: { st: SessionState; act: Act; close: 
       <input className="inp" inputMode="decimal" value={f.total_price} onChange={set("total_price")} />
       <p className="mut" style={{ marginTop: 4 }}>หารเท่ากัน {st.headcount} คน</p>
       <div style={{ marginTop: 12 }}>
-        <CourtNumbersEditor value={nums} onChange={setNums} playing={playing} minCount={Math.max(0, ...playing)} />
+        <CourtNumbersEditor value={nums} onChange={setNums} playing={playing} />
       </div>
       <label className="f">ชื่อก๊วน</label>
       <input className="inp" value={f.name} onChange={set("name")} />

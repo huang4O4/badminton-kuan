@@ -162,9 +162,9 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
         {s.status !== "scheduled" && <GamesCard players={st.players} />}
         </>)}
       </div>
-      {endCourt !== null && st.courts[endCourt - 1]?.match?.started && (
+      {endCourt !== null && st.courts.find((c) => c.courtNo === endCourt)?.match?.started && (
         <ConfirmEnd
-          court={st.courts[endCourt - 1]}
+          court={st.courts.find((c) => c.courtNo === endCourt)!}
           teams={st.teams}
           nextAuto={st.nextAuto}
           players={st.players}
@@ -172,7 +172,7 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
           onCancel={() => setEndCourt(null)}
           subtitle="ผู้เล่นในเกมนี้กดบันทึกผลได้"
           onConfirm={(winner) => {
-            const m = st.courts[endCourt - 1].match!;
+            const m = st.courts.find((c) => c.courtNo === endCourt)!.match!;
             setEndCourt(null);
             endGame(m.id, winner);
           }}
