@@ -46,6 +46,11 @@ export function pickNext<T extends QueuePlayer>(
   return split ? { teamId: null, split } : null;
 }
 
+/** Drop only the claimed team; other teams (even ones sharing a player) are kept as they are. */
+export function withoutClaimed(teams: QueueTeam[], teamId: string | null): QueueTeam[] {
+  return teamId ? teams.filter((t) => t.id !== teamId) : teams;
+}
+
 /** Swap a team with its neighbour. Returns the new order of ids, or null when it cannot move. */
 export function moveTeam(order: string[], id: string, dir: -1 | 1): string[] | null {
   const i = order.indexOf(id);

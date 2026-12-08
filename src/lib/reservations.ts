@@ -1,7 +1,8 @@
 /**
- * Waiting teams ("ทีมรอ") may include players who are still in a started game on another court.
- * When the reserved court frees up the team goes on it as รอเริ่ม anyway; ▶ เริ่มเกม stays locked until
- * those players' other game ends (or the organizer taps a name and swaps someone in).
+ * Waiting teams ("ทีมรอ") may include players who are still in a started game on another court, or already lined up
+ * in a รอเริ่ม match. One player may be in several waiting teams at once; when one of those teams is claimed the
+ * player is busy, so the others simply wait. When the reserved court frees up the team goes on it as รอเริ่ม anyway;
+ * ▶ เริ่มเกม stays locked until those players' other game ends (or the organizer taps a name and swaps someone in).
  * A player is therefore in at most one started match plus at most one not-started match.
  * Pure helpers (no I/O) shared by the engine and the UI.
  */
@@ -30,14 +31,16 @@ export function busyInMatch(live: LiveRow[], matchId: string): { playerId: strin
   return m.match_players.filter((mp) => on.has(mp.player_id)).map((mp) => ({ playerId: mp.player_id, courtNo: on.get(mp.player_id)! }));
 }
 
-/**
- * Who may be put in a waiting team: waiting players, or players in a started game who are not already
- * lined up in a รอเริ่ม match. Mirrors the check in the set_reservation / claim_court SQL functions.
- */
-export function canReserve(p: { playerId: string; status: string }, live: LiveRow[]): boolean {
-  if (p.status === "waiting") return true;
-  if (p.status !== "playing") return false;
-  return startedCourtOf(live).has(p.playerId) && !inNotStarted(live).has(p.playerId);
+/** Who may be put in a waiting team: anyone waiting or on a court (started or รอเริ่ม), in any number of teams. */
+export function canReserve(p: { status: string }): boolean {
+  return p.status === "waiting" || p.status === "playing";
+}
+
+/** player -> the court that frees them: their รอเริ่ม court when they are on one, else their started court. */
+export function busyCourtOf(live: LiveRow[]): Map<string, number> {
+  const m = startedCourtOf(live);
+  for (const x of live) if (x.started === false) for (const mp of x.match_players) m.set(mp.player_id, x.court_no);
+  return m;
 }
 
 /** "รอ เมย์, แบงค์ เล่นจบ หรือแตะชื่อเพื่อเปลี่ยน" */
@@ -46,22 +49,23 @@ export function busyHint(names: string[]): string {
 }
 
 /**
- * Picker groups for a waiting team (`teamId` null = a new team): the queue first, then players in each started
- * game. People in another waiting team, or already in a รอเริ่ม match, are left out.
+ * Picker groups for a waiting team: the queue first (always present), then players in each started game, then
+ * players in each รอเริ่ม match. People already in other waiting teams are included; each player appears once
+ * (first group wins) and empty court groups are dropped.
  */
-export function reservableGroups<T extends { playerId: string; status: string; queuedTeam: string | null }>(
+export function reservableGroups<T extends { playerId: string; status: string }>(
   queue: T[],
   courts: { label: number; match: null | { started: boolean; teamA: T[]; teamB: T[] } }[],
-  teamId: string | null,
 ): { label: string; players: T[] }[] {
-  const ok = (p: T) => !p.queuedTeam || p.queuedTeam === teamId;
-  const waitingIds = new Set<string>();
-  for (const c of courts) if (c.match && !c.match.started) for (const p of [...c.match.teamA, ...c.match.teamB]) waitingIds.add(p.playerId);
-  const groups = [{ label: "รอคิว", players: queue.filter((p) => p.status === "waiting" && ok(p)) }];
-  for (const c of courts) {
-    if (!c.match?.started) continue;
-    const ps = [...c.match.teamA, ...c.match.teamB].filter((p) => ok(p) && !waitingIds.has(p.playerId));
-    if (ps.length) groups.push({ label: `กำลังเล่นคอร์ท ${c.label}`, players: ps });
+  const seen = new Set<string>();
+  const take = (ps: T[]) => ps.filter((p) => !seen.has(p.playerId) && !!seen.add(p.playerId));
+  const groups = [{ label: "รอคิว", players: take(queue.filter((p) => p.status === "waiting")) }];
+  for (const started of [true, false]) {
+    for (const c of courts) {
+      if (!c.match || c.match.started !== started) continue;
+      const ps = take([...c.match.teamA, ...c.match.teamB]);
+      if (ps.length) groups.push({ label: `${started ? "กำลังเล่น" : "รอเริ่ม"}คอร์ท ${c.label}`, players: ps });
+    }
   }
   return groups;
 }

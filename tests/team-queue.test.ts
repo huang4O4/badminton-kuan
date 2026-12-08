@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildHistory, type QueuePlayer } from "../src/lib/pairing";
-import { moveTeam, pickNext, queuedIds, teamIsReady, type QueueTeam } from "../src/lib/team-queue";
+import { moveTeam, pickNext, queuedIds, teamIsReady, withoutClaimed, type QueueTeam } from "../src/lib/team-queue";
 type Level = "BG" | "N" | "S" | "P";
 const PTS: Record<Level, number> = { BG: 1, N: 2, S: 3, P: 4 };
 
@@ -58,5 +58,23 @@ describe("shared waiting-team queue", () => {
     expect(moveTeam(["a", "b", "c"], "b", 1)).toEqual(["a", "c", "b"]);
     expect(moveTeam(["a", "b"], "a", -1)).toBeNull();
     expect(moveTeam(["a", "b"], "b", 1)).toBeNull();
+  });
+
+  it("claiming a team leaves other teams that share a player intact", () => {
+    const a: QueueTeam = { id: "a", teamA: ["o", "r"], teamB: ["t", "j"] };
+    const c: QueueTeam = { id: "c", teamA: ["o", "e"], teamB: ["f", "g"] };
+    expect(withoutClaimed([a, t1, c], "a")).toEqual([t1, c]);
+    expect(withoutClaimed([a, c], null)).toEqual([a, c]);
+  });
+  it("a player in two ready teams goes on only one court; the other team waits", () => {
+    const a: QueueTeam = { id: "a", teamA: ["o", "r"], teamB: ["t", "j"] };
+    const c: QueueTeam = { id: "c", teamA: ["o", "e"], teamB: ["f", "g"] };
+    const pool = players.map((p) => ({ ...p }));
+    const first = pickNext(pool, [a, c], none, rng)!;
+    expect(first.teamId).toBe("a");
+    for (const id of [...first.split.teamA, ...first.split.teamB]) pool.find((p) => p.playerId === id)!.status = "playing";
+    const rest = withoutClaimed([a, c], "a");
+    expect(teamIsReady(rest[0], pool)).toBe(false);
+    expect(pickNext(pool, rest, none, rng)?.teamId ?? null).not.toBe("c");
   });
 });
