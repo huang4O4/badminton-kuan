@@ -28,12 +28,6 @@ export function myCourts<C extends Pick<CourtView, "match">>(courts: C[], player
   return [...mine.filter((c) => c.match!.started), ...mine.filter((c) => !c.match!.started)];
 }
 
-/** The court I'm on first (started before รอเริ่ม), then the rest in their existing order. */
-export function myCourtsFirst<C extends Pick<CourtView, "match">>(courts: C[], playerId: string | undefined): C[] {
-  if (!playerId) return courts;
-  return [...myCourts(courts, playerId), ...courts.filter((c) => !inMatch(c, playerId))];
-}
-
 export function myStatus(st: StateLike, playerId: string): MyStatus {
   const sp = st.players.find((p) => p.playerId === playerId);
   if (!sp) return { kind: "none" };

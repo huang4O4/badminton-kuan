@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { myCourtsFirst, myStatus } from "../src/lib/my-status";
+import { myStatus } from "../src/lib/my-status";
 import type { CourtView, QueueTeamView, SessionPlayerView, SPStatus } from "../src/lib/types";
 
 const P = (id: string, status: SPStatus = "waiting", extra: Partial<SessionPlayerView> = {}): SessionPlayerView => ({
@@ -34,7 +34,6 @@ describe("myStatus", () => {
   it("playing on 3 and already รอเริ่ม on 2 (courts listed 2 first) → court 3, started", () => {
     const s = st({ players: [P("me", "playing")], courts: [court(2, false, ["me", "a", "b", "c"], [{ playerId: "me", courtNo: 3 }]), court(3, true, ["me", "x", "y", "z"])] });
     expect(myStatus(s, "me")).toEqual({ kind: "court", courtNo: 3, label: 3, started: true, waitingFor: [] });
-    expect(myCourtsFirst(s.courts, "me").map((c) => c.courtNo)).toEqual([3, 2]);
   });
 
   it("court beats a waiting team I am also lined up in", () => {

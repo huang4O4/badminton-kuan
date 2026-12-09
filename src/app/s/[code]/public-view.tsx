@@ -6,7 +6,7 @@ import { Av, LevelsProvider, Lv, thaiDate, timeRange } from "@/components/ui";
 import { LevelPicker } from "@/components/level-picker";
 import { canEndMatch } from "@/lib/player-flow";
 import { HOME_LABEL, notReadyLabel } from "@/lib/ready";
-import { myCourts, myCourtsFirst, myStatus } from "@/lib/my-status";
+import { myCourts, myStatus } from "@/lib/my-status";
 import { skipLabel } from "@/lib/reservations";
 import Splash from "@/components/splash";
 import { InfoSheet, RankTab, Tabs, type Tab } from "@/components/rank";
@@ -148,7 +148,7 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
         )}
         {s.status === "ended" && <div className="card"><b>ก๊วนนี้จบแล้ว</b><p className="mut">เล่นทั้งหมด {st.gamesFinished} เกม</p></div>}
         {s.status === "live" &&
-          myCourtsFirst(st.courts, meId).map((c) => (
+          st.courts.map((c) => (
             <CourtCard key={c.courtNo} court={c} meId={meId} onViewPlayer={(p) => setViewing(p.playerId)} emptyText="คอร์ทว่าง · รอผู้จัดจัดคู่">
               {c.match && !c.match.started && (c.match.busy.length ? (
                 <p className="mut" style={{ marginTop: 8 }}>{`⏳ รอ ${c.match.busy.map((b) => nameOf(b.playerId)).join(", ")} เล่นจบก่อนเริ่มเกม`}</p>

@@ -82,7 +82,7 @@ vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("../src/lib/db", () => ({ db: () => ({ from: query, rpc }), audit: vi.fn() }));
 
 const { buildState, dealCourt, fillCourts, updateSettings } = await import("../src/lib/engine");
-const { myCourtsFirst, myStatus } = await import("../src/lib/my-status");
+const { myStatus } = await import("../src/lib/my-status");
 
 const session = () => rows("sessions")[0];
 const state = () => buildState(session());
@@ -199,6 +199,6 @@ describe("a player on a started court and a รอเริ่ม court sees the
     expect(st.courts.find((c) => c.courtNo === 2)?.match?.started).toBe(false);
     expect(st.courts.find((c) => c.courtNo === 3)?.match?.id).toBe("g3");
     for (const pid of ["p1", "p2", "p3", "p4"]) expect(myStatus(st, pid)).toMatchObject({ kind: "court", courtNo: 3, label: 3, started: true });
-    expect(myCourtsFirst(st.courts, "p1").map((c) => c.courtNo)).toEqual([3, 2, 4, 5]);
+    expect(st.courts.map((c) => c.courtNo)).toEqual([2, 3, 4, 5]);
   });
 });
