@@ -281,9 +281,6 @@ function MeBar({ st, nameOf, name, picture, playerId, friendUrl, code, busy, onR
         <div className="me-sub">{head.sub}</div>
       </div>
       {friendUrl && <a className="mut" href={friendUrl} target="_blank" rel="noopener noreferrer" style={{ display: "block", textAlign: "center", marginTop: 8 }}>เพิ่มเพื่อน LINE ก๊วน เพื่อรับแจ้งเตือนถึงคิว</a>}
-      {startable && (
-        <button type="button" className="btn ok" disabled={busy} onClick={(e) => onStart(startable.id, e.currentTarget)}>▶ เริ่มเกม</button>
-      )}
       {sp?.helper && inSession && <a className="helper-link" href={`/s/${code}/manage`}>🛠 จัดการคอร์ท</a>}
       {!home && notArrived && (
         <>
@@ -302,6 +299,9 @@ function MeBar({ st, nameOf, name, picture, playerId, friendUrl, code, busy, onR
             {playing ? "ระหว่างเล่นเปลี่ยนไม่ได้ · จบเกมแล้วค่อยกด" : court ? <>ยังไม่พร้อม กด <b style={{ color: "var(--ink)" }}>ไม่พร้อม</b> · ระบบหาคนแทนให้</> : ready ? <>อยากพัก กด <b style={{ color: "var(--ink)" }}>ไม่พร้อม</b> · เลิกเล่นแล้ว กด <b style={{ color: "var(--ink)" }}>ไม่ไหวเลี้ยว</b></> : <>หายเหนื่อยแล้ว กด <b style={{ color: "var(--ink)" }}>พร้อมเล่น</b></>}
           </p>
         </>
+      )}
+      {startable && (
+        <button type="button" className="btn ok" disabled={busy} onClick={(e) => onStart(startable.id, e.currentTarget)}>▶ เริ่มเกม</button>
       )}
     </div>
   );
