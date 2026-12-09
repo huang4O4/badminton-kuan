@@ -207,10 +207,13 @@ export async function syncFriendOnLogin(accessToken: string | undefined, lineId:
   try {
     if (!lineConfigured() || !accessToken) return null;
     const f = await getFriendFlag(accessToken);
-    if (f !== null) {
-      const { error } = await db().from("players").update({ line_friend: f }).eq("line_user_id", lineId);
-      if (error) throw new LineDbError("players", error);
+    if (f === null) {
+      console.log("[line] login friend check: unknown (LINE gave no answer)");
+      return null;
     }
+    const { data, error } = await db().from("players").update({ line_friend: f }).eq("line_user_id", lineId).select("id");
+    if (error) throw new LineDbError("players", error);
+    console.log(`[line] login friend check: ${f ? "friend" : "not friend"}, updated ${(data ?? []).length} player row(s)`);
     return f;
   } catch (e) {
     console.error(`[line] friend sync ${errText(e)}`);
@@ -220,6 +223,7 @@ export async function syncFriendOnLogin(accessToken: string | undefined, lineId:
 
 /** Webhook follow / unfollow. Throws on a DB error (the webhook catches it). */
 export async function setFriend(lineUserId: string, friend: boolean): Promise<void> {
-  const { error } = await db().from("players").update({ line_friend: friend }).eq("line_user_id", lineUserId);
+  const { data, error } = await db().from("players").update({ line_friend: friend }).eq("line_user_id", lineUserId).select("id");
   if (error) throw new LineDbError("setFriend players", error);
+  console.log(`[line] webhook ${friend ? "follow" : "unfollow"}: updated ${(data ?? []).length} player row(s)`);
 }

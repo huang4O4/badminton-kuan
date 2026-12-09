@@ -10,6 +10,7 @@ export async function POST(req: Request): Promise<Response> {
 
   const raw = await req.text();
   if (!verifyLineSignature(secret, raw, req.headers.get("x-line-signature"))) {
+    console.log("[line] webhook: bad signature (check LINE_MESSAGING_SECRET)");
     return new Response(null, { status: 401 });
   }
 
@@ -21,7 +22,9 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   // LINE retries on non-2xx, so a DB failure must not change the status.
-  for (const { userId, friend } of friendEvents(body)) {
+  const events = friendEvents(body);
+  console.log(`[line] webhook: ${events.length} follow/unfollow event(s)`);
+  for (const { userId, friend } of events) {
     try {
       await setFriend(userId, friend);
     } catch (e) {
