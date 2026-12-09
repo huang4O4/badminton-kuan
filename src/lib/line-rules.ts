@@ -54,19 +54,13 @@ export function placementText(m: {
   waitFor: string[];
   url: string;
 }): string {
-  // LINE text has no bold, so each name gets its own line to stand out.
-  const names = (list: string[]) => list.map((n) => `• ${n}`);
+  const names = (list: string[]) => list.map((n) => `• ${n}`).join(" ");
   const lines = [
     `🏸 ถึงคิวคุณแล้ว! ไปคอร์ท ${m.court}`,
     "",
-    "🤝 คู่ของคุณ",
-    ...names(m.partner),
-    "",
-    "🆚 ฝั่งตรงข้าม",
-    ...names(m.opponents),
-    "",
+    `🤝 คู่ของคุณ ${names(m.partner)} 🆚 ฝั่งตรงข้าม ${names(m.opponents)}`,
   ];
-  if (m.waitFor.length > 0) lines.push(`⏳ รอ ${m.waitFor.join(", ")} เล่นจบก่อนเริ่ม`, "");
+  if (m.waitFor.length > 0) lines.push(`⏳ รอ ${m.waitFor.join(", ")} เล่นจบก่อนเริ่ม`);
   lines.push(`ดูคิว: ${m.url}`);
   return lines.join("\n");
 }

@@ -112,7 +112,7 @@ describe("notifyPlacement", () => {
     await notifyPlacement("s1", "m1", ALL);
     expect(pushes().map((p) => p.to)).toEqual(["U1", "U2", "U3", "U4"]);
     expect(pushes()[0].messages).toEqual([
-      { type: "text", text: "🏸 ถึงคิวคุณแล้ว! ไปคอร์ท 5\n\n🤝 คู่ของคุณ\n• B\n\n🆚 ฝั่งตรงข้าม\n• C\n• D\n\nดูคิว: https://kuan.test/s/abcdefghjk" },
+      { type: "text", text: "🏸 ถึงคิวคุณแล้ว! ไปคอร์ท 5\n\n🤝 คู่ของคุณ • B 🆚 ฝั่งตรงข้าม • C • D\nดูคิว: https://kuan.test/s/abcdefghjk" },
     ]);
     expect(rows("line_push_month")[0]).toMatchObject({ month: bangkokMonth(new Date()), sent: 4 });
     expect(rows("line_notified")).toHaveLength(4);
