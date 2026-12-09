@@ -40,8 +40,8 @@ describe("line rules", () => {
   });
   it("placementText", () => {
     const base = { court: 5, partner: ["บี"], opponents: ["ต้น", "เอ"], url: "https://kuan.test/s/abcdefghjk" };
-    expect(placementText({ ...base, waitFor: [] })).toBe("🏸 ถึงคิวคุณแล้ว! ไปคอร์ท 5\nคู่กับ บี · เจอ ต้น + เอ\nดูคิว: https://kuan.test/s/abcdefghjk");
-    expect(placementText({ ...base, waitFor: ["ปอ", "มิ้น"] })).toBe("🏸 ถึงคิวคุณแล้ว! ไปคอร์ท 5\nคู่กับ บี · เจอ ต้น + เอ\nรอ ปอ, มิ้น เล่นจบก่อนเริ่ม\nดูคิว: https://kuan.test/s/abcdefghjk");
+    expect(placementText({ ...base, waitFor: [] })).toBe("🏸 ถึงคิวคุณแล้ว! ไปคอร์ท 5\n\n🤝 คู่ของคุณ\n• บี\n\n🆚 ฝั่งตรงข้าม\n• ต้น\n• เอ\n\nดูคิว: https://kuan.test/s/abcdefghjk");
+    expect(placementText({ ...base, waitFor: ["ปอ", "มิ้น"] })).toBe("🏸 ถึงคิวคุณแล้ว! ไปคอร์ท 5\n\n🤝 คู่ของคุณ\n• บี\n\n🆚 ฝั่งตรงข้าม\n• ต้น\n• เอ\n\n⏳ รอ ปอ, มิ้น เล่นจบก่อนเริ่ม\n\nดูคิว: https://kuan.test/s/abcdefghjk");
   });
   it("lineToggleError", () => {
     expect(lineToggleError("organizer", true)).toEqual({ status: 403, message: "ไม่มีสิทธิ์" });

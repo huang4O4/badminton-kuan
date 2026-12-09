@@ -5,6 +5,7 @@ vi.mock("server-only", () => ({}));
 import {
   addFriendUrl,
   classifyPush,
+  getBotFriend,
   getFriendFlag,
   getLineUsage,
   lineConfigured,
@@ -80,6 +81,31 @@ describe("line-push", () => {
     expect(init.headers.Authorization).toBe("Bearer at");
     respond("/friendship/v1/status", 401, {});
     expect(await getFriendFlag("bad")).toBeNull();
+  });
+  it("getBotFriend: 200 -> true, 404 -> false, with the channel token and an encoded id", async () => {
+    respond("/v2/bot/profile/U1", 200, { userId: "U1", displayName: "x" });
+    expect(await getBotFriend("U1")).toBe(true);
+    const [url, init] = call(0);
+    expect(url).toBe("https://api.line.me/v2/bot/profile/U1");
+    expect(init.headers.Authorization).toBe("Bearer tok");
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    respond("/v2/bot/profile/U2", 404, { message: "Not found" });
+    expect(await getBotFriend("U2")).toBe(false);
+    respond("/v2/bot/profile/a%2Fb", 404, {});
+    expect(await getBotFriend("a/b")).toBe(false);
+    expect(call(2)[0]).toBe("https://api.line.me/v2/bot/profile/a%2Fb");
+  });
+  it("getBotFriend: 500 / network error -> null, logged by error name only", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    respond("/v2/bot/profile/U1", 500, {});
+    expect(await getBotFriend("U1")).toBeNull();
+    fetchMock.mockRejectedValueOnce(new TypeError('"Bearer tok-secret" is an invalid header value'));
+    expect(await getBotFriend("U1")).toBeNull();
+    const logged = spy.mock.calls.map((c) => c.map(String).join(" "));
+    expect(logged).toContain("[line] profile check failed 500");
+    expect(logged).toContain("[line] profile check failed TypeError");
+    expect(logged.join(" ")).not.toContain("tok-secret");
+    spy.mockRestore();
   });
   it("configured only with token + secret + OA id", () => {
     expect(lineConfigured()).toBe(true);

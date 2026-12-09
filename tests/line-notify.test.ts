@@ -51,7 +51,8 @@ const { notifyPlacement, notifyLater, lineAdminInfo, syncFriendOnLogin, setFrien
 type Route = { status: number; body: unknown };
 let routes: Record<string, Route> = {};
 const routed = async (url: string): Promise<Response> => {
-  const r = routes[new URL(url).pathname];
+  const path = new URL(url).pathname;
+  const r = routes[path] ?? (path.startsWith("/v2/bot/profile/") ? { status: 404, body: { message: "Not found" } } : undefined);
   if (!r) throw new Error(`no route for ${url}`);
   return new Response(JSON.stringify(r.body), { status: r.status });
 };
@@ -60,6 +61,7 @@ type Push = { to: string; messages: { type: string; text: string }[] };
 const pushCallsList = () => fetchMock.mock.calls.filter(([u]) => String(u).endsWith("/v2/bot/message/push"));
 const pushes = (): Push[] => pushCallsList().map(([, init]) => JSON.parse((init as { body: string }).body));
 const pushCalls = () => pushCallsList().length;
+const profileCalls = () => fetchMock.mock.calls.map(([u]) => new URL(String(u)).pathname).filter((p) => p.startsWith("/v2/bot/profile/"));
 
 const player = (n: number, name: string): Row => ({ id: `p${n}`, nickname: name, line_user_id: `U${n}`, line_friend: true });
 const ALL = ["p1", "p2", "p3", "p4"];
@@ -110,7 +112,7 @@ describe("notifyPlacement", () => {
     await notifyPlacement("s1", "m1", ALL);
     expect(pushes().map((p) => p.to)).toEqual(["U1", "U2", "U3", "U4"]);
     expect(pushes()[0].messages).toEqual([
-      { type: "text", text: "🏸 ถึงคิวคุณแล้ว! ไปคอร์ท 5\nคู่กับ B · เจอ C + D\nดูคิว: https://kuan.test/s/abcdefghjk" },
+      { type: "text", text: "🏸 ถึงคิวคุณแล้ว! ไปคอร์ท 5\n\n🤝 คู่ของคุณ\n• B\n\n🆚 ฝั่งตรงข้าม\n• C\n• D\n\nดูคิว: https://kuan.test/s/abcdefghjk" },
     ]);
     expect(rows("line_push_month")[0]).toMatchObject({ month: bangkokMonth(new Date()), sent: 4 });
     expect(rows("line_notified")).toHaveLength(4);
@@ -185,7 +187,7 @@ describe("notifyPlacement", () => {
     addM2(3, true, ["p5", "p6", "p7", "p4"]);
     await notifyPlacement("s1", "m1", ALL);
     expect(pushes()).toHaveLength(4);
-    expect(pushes()[0].messages[0].text).toContain("\nรอ D เล่นจบก่อนเริ่ม\n");
+    expect(pushes()[0].messages[0].text).toContain("\n⏳ รอ D เล่นจบก่อนเริ่ม\n");
     expect(pushes()[3].messages[0].text).not.toContain("รอ ");
   });
 
@@ -231,6 +233,82 @@ describe("notifyPlacement", () => {
     expect(rpcCalls("sync_line_usage")[0]).toMatchObject({ p_floor: null, p_line_used: null });
     expect(rows("line_push_month")[0].checked_at).not.toBeNull();
     expect(pushes()).toHaveLength(8);
+  });
+});
+
+describe("friend recheck at placement", () => {
+  it("a non-friend with a LINE id who is an OA friend gets line_friend=true and the push", async () => {
+    P("p2").line_friend = false;
+    rows("players").push({ id: "p9", nickname: "B2", line_user_id: "U2", line_friend: false });
+    routes["/v2/bot/profile/U2"] = { status: 200, body: { userId: "U2" } };
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await notifyPlacement("s1", "m1", ALL);
+    expect(profileCalls()).toEqual(["/v2/bot/profile/U2"]);
+    expect(P("p2").line_friend).toBe(true);
+    expect(P("p9").line_friend).toBe(true);
+    expect(pushes().map((p) => p.to)).toEqual(["U1", "U2", "U3", "U4"]);
+    expect(log.mock.calls.map((c) => String(c[0]))).toContain("[line] friend recheck: checked 1, now friends 1");
+    log.mockRestore();
+  });
+
+  it("recheck says not a friend (404) or unknown (500 / network) -> no push, no update", async () => {
+    for (const id of ["p2", "p3", "p4"]) P(id).line_friend = false;
+    routes["/v2/bot/profile/U3"] = { status: 500, body: {} };
+    fetchMock.mockImplementation(async (url: string) => {
+      if (new URL(url).pathname === "/v2/bot/profile/U4") throw new TypeError("down");
+      return routed(url);
+    });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await notifyPlacement("s1", "m1", ALL);
+    err.mockRestore();
+    expect(profileCalls().sort()).toEqual(["/v2/bot/profile/U2", "/v2/bot/profile/U3", "/v2/bot/profile/U4"]);
+    expect(["p2", "p3", "p4"].map((id) => P(id).line_friend)).toEqual([false, false, false]);
+    expect(pushes().map((p) => p.to)).toEqual(["U1"]);
+  });
+
+  it("null never writes false over an existing value", async () => {
+    P("p2").line_friend = null as unknown as boolean;
+    routes["/v2/bot/profile/U2"] = { status: 500, body: {} };
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await notifyPlacement("s1", "m1", ALL);
+    err.mockRestore();
+    expect(P("p2").line_friend).toBeNull();
+  });
+
+  it("all non-friends and none confirmed -> skip line counts the post-recheck state", async () => {
+    for (const id of ALL) P(id).line_friend = false;
+    routes["/v2/bot/profile/U1"] = { status: 200, body: {} };
+    fake.failIf = (table, eqs) => table === "players" && "line_user_id" in eqs;
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await notifyPlacement("s1", "m1", ALL);
+    // the DB write failed, but U1 is still sent for this placement
+    expect(P("p1").line_friend).toBe(false);
+    expect(pushes().map((p) => p.to)).toEqual(["U1"]);
+    expect(err.mock.calls.map((c) => String(c[0]))).toContain("[line] friend recheck store LineDbError friend recheck players");
+    log.mockClear();
+    fake.failIf = null;
+    routes["/v2/bot/profile/U1"] = { status: 404, body: {} };
+    P("p1").line_friend = false;
+    addM2(3, false, ["p1", "p2", "p3", "p4"]);
+    rows("matches")[0].status = "done";
+    await notifyPlacement("s1", "m2", ALL);
+    expect(log.mock.calls.map((c) => String(c[0]))).toContain(
+      "[line] skip: no OA friends in match m2 (players 4, with LINE 4, friends 0)",
+    );
+    log.mockRestore();
+    err.mockRestore();
+  });
+
+  it("players already friends are not rechecked; players without a LINE id are not checked", async () => {
+    P("p3").line_user_id = null;
+    P("p3").line_friend = false;
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await notifyPlacement("s1", "m1", ALL);
+    expect(profileCalls()).toEqual([]);
+    expect(log.mock.calls.map((c) => String(c[0])).some((l) => l.includes("friend recheck"))).toBe(false);
+    expect(pushes().map((p) => p.to)).toEqual(["U1", "U2", "U4"]);
+    log.mockRestore();
   });
 });
 

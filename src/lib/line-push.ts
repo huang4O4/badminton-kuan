@@ -99,3 +99,24 @@ export async function getFriendFlag(accessToken: string): Promise<boolean | null
     return null;
   }
 }
+
+/**
+ * Messaging API profile lookup: 200 only when the user has the OA as a friend (and has not blocked it), 404
+ * otherwise. Free (does not count against the monthly quota). Null on any other status, network error or timeout.
+ */
+export async function getBotFriend(userId: string): Promise<boolean | null> {
+  try {
+    const res = await fetch(`${API}/v2/bot/profile/${encodeURIComponent(userId)}`, {
+      headers: { Authorization: `Bearer ${env.lineMessagingToken ?? ""}` },
+      signal: AbortSignal.timeout(LINE_TIMEOUT_MS),
+    });
+    await res.body?.cancel().catch(() => undefined);
+    if (res.status === 200) return true;
+    if (res.status === 404) return false;
+    console.error(`[line] profile check failed ${res.status}`);
+    return null;
+  } catch (e) {
+    console.error(`[line] profile check failed ${errName(e)}`);
+    return null;
+  }
+}

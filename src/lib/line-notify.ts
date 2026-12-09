@@ -3,7 +3,7 @@ import { after } from "next/server";
 import { db } from "./db";
 import { env } from "./env";
 import type { Organizer } from "./auth";
-import { getFriendFlag, getLineUsage, lineConfigured, lineMonthlyLimit, pushText } from "./line-push";
+import { getBotFriend, getFriendFlag, getLineUsage, lineConfigured, lineMonthlyLimit, pushText } from "./line-push";
 import { adoptedFloor, bangkokMonth, needsSync, placementText, sidesFor } from "./line-rules";
 import { busyInMatch, type LiveRow } from "./reservations";
 import type { LineAdmin } from "./types";
@@ -69,6 +69,33 @@ async function claim(matchId: string, ids: string[]): Promise<string[]> {
   return claimed;
 }
 
+/**
+ * Players with a LINE id but line_friend !== true may have added the OA before the Login channel was linked to it.
+ * Ask the Messaging API (profile lookup, free) and, for each confirmed friend, store line_friend=true on every row
+ * with that LINE id and mark the given rows as friends for this placement (even if the store fails). false / null
+ * leave the rows as they are. Never throws.
+ */
+async function recheckFriends(rows: (PlayerRow | undefined)[]): Promise<void> {
+  const todo = rows.filter((p): p is PlayerRow => !!p?.line_user_id && p.line_friend !== true);
+  const lineIds = [...new Set(todo.map((p) => p.line_user_id!))];
+  if (lineIds.length === 0) return;
+  const results = await Promise.all(lineIds.map((id) => getBotFriend(id).catch(() => null)));
+  const friends = lineIds.filter((_, i) => results[i] === true);
+  await Promise.all(
+    friends.map(async (lineId) => {
+      try {
+        const { error } = await db().from("players").update({ line_friend: true }).eq("line_user_id", lineId);
+        if (error) throw new LineDbError("friend recheck players", error);
+      } catch (e) {
+        console.error(`[line] friend recheck store ${errText(e)}`);
+      }
+    }),
+  );
+  const now = new Set(friends);
+  for (const p of todo) if (now.has(p.line_user_id!)) p.line_friend = true;
+  console.log(`[line] friend recheck: checked ${lineIds.length}, now friends ${friends.length}`);
+}
+
 /** Push "ถึงคิวคุณแล้ว" to the LINE friends among `playerIds` placed in `matchId`. Never rejects. */
 export async function notifyPlacement(sessionId: string, matchId: string, playerIds: string[]): Promise<void> {
   try {
@@ -103,6 +130,7 @@ export async function notifyPlacement(sessionId: string, matchId: string, player
       .in("id", [...new Set([...inMatch, ...busy])]);
     if (pe) throw new LineDbError("players", pe);
     const byId = new Map(((ps ?? []) as PlayerRow[]).map((p) => [p.id, p]));
+    await recheckFriends(playerIds.filter((id) => inMatch.has(id)).map((id) => byId.get(id)));
 
     const eligible = playerIds.filter((id) => {
       const p = byId.get(id);
