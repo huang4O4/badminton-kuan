@@ -62,7 +62,7 @@ export interface SessionInfo {
   end_time: string | null;
   location: string | null;
   courts: number;
-  /** the booked court numbers, in the organizer's order (length = courts) */
+  /** the booked court numbers, ascending (length = courts) */
   court_numbers: number[];
   total_price: number;
   share_code: string;

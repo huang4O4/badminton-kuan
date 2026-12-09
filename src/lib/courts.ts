@@ -1,30 +1,32 @@
 /**
- * Booked court numbers ("เลขคอร์ทที่จองได้"). sessions.court_numbers lists the real numbers the organizer booked, in
- * the organizer's order, and matches.court_no stores that real number (not a position), so adding, closing, reordering
- * or renumbering courts never moves a game. Sessions without numbers show 1..N. Pure.
+ * Booked court numbers ("เลขคอร์ทที่จองได้"). sessions.court_numbers lists the real numbers the organizer booked, always
+ * in ascending order (sorted on save, and again on read for rows saved before that rule), and matches.court_no stores
+ * that real number (not a position), so adding, closing or renumbering courts never moves a game. Sessions without
+ * numbers show 1..N. Pure.
  */
 export const MAX_COURTS = 10;
 export const MAX_COURT_NO = 999;
 
+const ascending = (a: number, b: number) => a - b;
+
 export const defaultNumbers = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 
-/** The session's court numbers: the saved ones when they fit, else 1..N. */
+/** The session's court numbers, ascending: the saved ones when they fit, else 1..N. Never mutates `saved`. */
 export function courtNumbers(saved: unknown, n: number): number[] {
-  return Array.isArray(saved) && saved.length === n && saved.every((x) => Number.isInteger(x)) ? (saved as number[]) : defaultNumbers(n);
+  return Array.isArray(saved) && saved.length === n && saved.every((x) => Number.isInteger(x)) ? [...(saved as number[])].sort(ascending) : defaultNumbers(n);
 }
 
 /**
- * Courts to show, in the organizer's order. A court that still has a live game but is not in the list (should not
- * happen: removing it is refused) is appended so that game never disappears.
+ * Courts to show, ascending. A court that still has a live game but is not in the list (should not happen: removing
+ * it is refused) is included in its place so that game never disappears.
  */
 export function courtOrder(numbers: number[], liveCourts: number[]): number[] {
-  const extra = [...new Set(liveCourts.filter((c) => !numbers.includes(c)))].sort((a, b) => a - b);
-  return [...numbers, ...extra];
+  return [...new Set([...numbers, ...liveCourts])].sort(ascending);
 }
 
 /** Courts with a game (playing or รอเริ่ม) that `next` would remove: saving `next` must be refused while non-empty. */
 export function blockedCourts(next: number[], liveCourts: number[]): number[] {
-  return [...new Set(liveCourts.filter((c) => !next.includes(c)))].sort((a, b) => a - b);
+  return [...new Set(liveCourts.filter((c) => !next.includes(c)))].sort(ascending);
 }
 
 export const blockedError = (blocked: number[]) => `คอร์ท ${blocked.join(", ")} มีเกมอยู่ ลบหรือเปลี่ยนเลขไม่ได้ รอจบเกมก่อน`;
@@ -56,11 +58,11 @@ export function duplicateIndexes(numbers: (number | string)[]): Set<number> {
   return new Set([...seen.values()].filter((v) => v.length > 1).flat());
 }
 
-/** Validate inputs (strings from the form, or numbers). Returns the clean numbers or an error message. */
+/** Validate inputs (strings from the form, or numbers). Returns the clean numbers, ascending, or an error message. */
 export function parseCourtNumbers(raw: unknown): { ok: true; numbers: number[] } | { ok: false; error: string } {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > MAX_COURTS) return { ok: false, error: `จำนวนคอร์ท 1-${MAX_COURTS}` };
   const strs = raw.map((x) => String(x ?? "").trim());
   if (strs.some((x) => !/^[0-9]{1,3}$/.test(x) || Number(x) < 1)) return { ok: false, error: `เลขคอร์ทต้องเป็นตัวเลข 1-${MAX_COURT_NO}` };
   if (duplicateIndexes(strs).size) return { ok: false, error: "เลขคอร์ทซ้ำกัน" };
-  return { ok: true, numbers: strs.map(Number) };
+  return { ok: true, numbers: strs.map(Number).sort(ascending) };
 }

@@ -82,6 +82,7 @@ vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("../src/lib/db", () => ({ db: () => ({ from: query, rpc }), audit: vi.fn() }));
 
 const { buildState, dealCourt, fillCourts, updateSettings } = await import("../src/lib/engine");
+const { myCourtsFirst, myStatus } = await import("../src/lib/my-status");
 
 const session = () => rows("sessions")[0];
 const state = () => buildState(session());
@@ -121,12 +122,19 @@ describe("courts keep their real number while the organizer edits the list", () 
     expect(rows("matches").map((m) => m.court_no)).toEqual([3, 4, 5]);
   });
 
-  it("keeps the organizer's order and labels courts by their number", async () => {
+  it("saves courts ascending whatever order they were typed in, and labels courts by their number", async () => {
     setup([3, 4, 5], [4]);
-    await updateSettings("s1", { court_numbers: [5, 4, 9] });
+    await updateSettings("s1", { court_numbers: [9, 5, 4] });
+    expect(session().court_numbers).toEqual([4, 5, 9]);
     const st = await state();
-    expect(st.courts.map((c) => [c.courtNo, c.label, c.match?.id ?? null])).toEqual([[5, 5, null], [4, 4, "g4"], [9, 9, null]]);
-    expect(st.session.court_numbers).toEqual([5, 4, 9]);
+    expect(st.courts.map((c) => [c.courtNo, c.label, c.match?.id ?? null])).toEqual([[4, 4, "g4"], [5, 5, null], [9, 9, null]]);
+    expect(st.session.court_numbers).toEqual([4, 5, 9]);
+  });
+
+  it("a session saved unsorted before the rule ([3,4,5,2]) shows ascending", async () => {
+    setup([3, 4, 5, 2], [4]);
+    expect(await courtsOf()).toEqual([[2, null], [3, null], [4, "g4"], [5, null]]);
+    expect((await state()).session.court_numbers).toEqual([2, 3, 4, 5]);
   });
 
   it("closing a middle court that is empty works; the others keep their games", async () => {
@@ -170,9 +178,27 @@ describe("dealing / filling use the real court number", () => {
     expect(live("s1")).toHaveLength(0);
   });
 
-  it("fill goes through the courts in the organizer's order", async () => {
+  it("fill takes the lowest-numbered empty court first, even if the stored list is unsorted", async () => {
     setup([9, 2], [], 4);
-    expect(await fillCourts("s1")).toEqual([9]);
-    expect(live("s1")[0].court_no).toBe(9);
+    expect(await fillCourts("s1")).toEqual([2]);
+    expect(live("s1")[0].court_no).toBe(2);
+  });
+
+  it("fill with a stored [3,4,5,2] and court 3 busy goes 2, 4, 5 in that order", async () => {
+    setup([3, 4, 5, 2], [3], 8);
+    expect(await fillCourts("s1")).toEqual([2, 4, 5]); // the 3rd team mixes in court 3's players (รอเริ่ม)
+  });
+});
+
+describe("a player on a started court and a รอเริ่ม court sees the court they are playing on", () => {
+  it("[3,4,5] with a game on 3, organizer adds court 2 and deals it: court 3's players still see คอร์ท 3", async () => {
+    setup([3, 4, 5], [3]);
+    await updateSettings("s1", { court_numbers: ["3", "4", "5", "2"] });
+    await dealCourt("s1", 2); // nobody else free: court 3's four go on court 2 as รอเริ่ม (courts mix)
+    const st = await state();
+    expect(st.courts.find((c) => c.courtNo === 2)?.match?.started).toBe(false);
+    expect(st.courts.find((c) => c.courtNo === 3)?.match?.id).toBe("g3");
+    for (const pid of ["p1", "p2", "p3", "p4"]) expect(myStatus(st, pid)).toMatchObject({ kind: "court", courtNo: 3, label: 3, started: true });
+    expect(myCourtsFirst(st.courts, "p1").map((c) => c.courtNo)).toEqual([3, 2, 4, 5]);
   });
 });

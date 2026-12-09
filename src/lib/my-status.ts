@@ -1,9 +1,9 @@
 /**
  * "Where am I?" for the share page status card. Pure (no I/O).
- * Order: not in the ก๊วน / went home → on a court (รอเริ่ม or กำลังเล่น) → ไม่พร้อม → in a waiting team (lowest no)
+ * Order: not in the ก๊วน / went home → on a court (กำลังเล่น before รอเริ่ม) → ไม่พร้อม → in a waiting team (lowest no)
  * → in the player queue → ready but not placed yet.
  */
-import type { SessionState } from "./types";
+import type { CourtView, SessionState } from "./types";
 
 export type MyStatus =
   | { kind: "none" }
@@ -16,12 +16,30 @@ export type MyStatus =
 
 type StateLike = Pick<SessionState, "players" | "courts" | "teams" | "queue">;
 
+const inMatch = (c: Pick<CourtView, "match">, playerId: string) => !!c.match && [...c.match.teamA, ...c.match.teamB].some((p) => p.playerId === playerId);
+
+/**
+ * The courts I am on, the one I am playing on (started) first. A player may be in a started game on one court and
+ * already lined up รอเริ่ม on another (courts mix), and the courts are listed by number, so the first match in list
+ * order can be the next court (e.g. รอเริ่ม on 2 while playing on 3): never pick by list position.
+ */
+export function myCourts<C extends Pick<CourtView, "match">>(courts: C[], playerId: string): C[] {
+  const mine = courts.filter((c) => inMatch(c, playerId));
+  return [...mine.filter((c) => c.match!.started), ...mine.filter((c) => !c.match!.started)];
+}
+
+/** The court I'm on first (started before รอเริ่ม), then the rest in their existing order. */
+export function myCourtsFirst<C extends Pick<CourtView, "match">>(courts: C[], playerId: string | undefined): C[] {
+  if (!playerId) return courts;
+  return [...myCourts(courts, playerId), ...courts.filter((c) => !inMatch(c, playerId))];
+}
+
 export function myStatus(st: StateLike, playerId: string): MyStatus {
   const sp = st.players.find((p) => p.playerId === playerId);
   if (!sp) return { kind: "none" };
   if (sp.status === "left") return { kind: "home" };
   const has = (ps: { playerId: string }[]) => ps.some((p) => p.playerId === playerId);
-  const court = st.courts.find((c) => c.match && has([...c.match.teamA, ...c.match.teamB]));
+  const court = myCourts(st.courts, playerId)[0];
   if (court?.match) {
     return {
       kind: "court",

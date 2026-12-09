@@ -141,7 +141,7 @@ export async function buildState(sessionRow: Row): Promise<SessionState> {
   const courtsN = sessionRow.courts as number;
   const nums = courtNumbers(sessionRow.court_numbers, courtsN);
   const busyCourt = busyCourtOf(live);
-  // court_no is the real booked number: show the organizer's courts in their order (a game is never moved)
+  // court_no is the real booked number: show the courts in ascending order (a game is never moved)
   const courts: CourtView[] = courtOrder(nums, live.map((m) => m.court_no)).map((c) => {
     const m = live.find((x) => x.court_no === c);
     return {
@@ -240,7 +240,7 @@ function assertId(id: string) {
 }
 
 /**
- * Put the next team on empty courts (all of them, or only `only`).
+ * Put the next team on empty courts (all of them, or only `only`), lowest court number first.
  * The first waiting team ("ทีมถัดไป") whose members are all free goes first; teams with someone still on court are
  * skipped for now and keep their place. With no ready team, the next balanced 4 come from everyone not in any team,
  * including players still in a started game on another court (so courts mix); such a team enters as รอเริ่ม and ▶
@@ -718,7 +718,7 @@ export async function endSession(sessionId: string) {
 export async function updateSettings(sessionId: string, patch: { courts?: number; court_numbers?: unknown; total_price?: number; name?: string; location?: string | null; play_date?: string; start_time?: string | null; end_time?: string | null }) {
   const clean: Row = {};
   if (patch.court_numbers !== undefined) {
-    // add / close / reorder / renumber freely; a court with a game (playing or รอเริ่ม) must stay in the list.
+    // add / close / renumber freely (saved ascending); a court with a game (playing or รอเริ่ม) must stay in the list.
     // Checked here for the message, then again under the session lock by set_court_numbers (a claim may race us).
     const r = parseCourtNumbers(patch.court_numbers);
     if (!r.ok) throw new HttpError(400, r.error);

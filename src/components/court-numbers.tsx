@@ -2,10 +2,11 @@
 import { duplicateIndexes, MAX_COURTS, nextCourtNumber } from "@/lib/courts";
 
 /**
- * จำนวนคอร์ท stepper + one "เลขคอร์ทที่จองได้" input per court, in the organizer's order. Games are stored by the real
- * court number, so any court may be added, closed (✕ ปิด on its row, or − for the last open one) or renumbered, except
- * a court that has a game (`playing` = real numbers with a game): its row is locked. ＋ suggests the highest number + 1.
- * Values are strings while typing; duplicates get a red border.
+ * จำนวนคอร์ท stepper + one "เลขคอร์ทที่จองได้" input per court. Games are stored by the real court number, so any court
+ * may be added, closed (✕ ปิด on its row, or − for the last open one) or renumbered, except a court that has a game
+ * (`playing` = real numbers with a game): its row is locked. ＋ suggests the highest number + 1 and appends a row.
+ * Rows are not reordered while typing (inputs would jump); the server saves the numbers ascending, so the list comes
+ * back sorted after save. Values are strings while typing; duplicates get a red border.
  */
 export function CourtNumbersEditor({ value, onChange, playing = new Set<number>() }: { value: string[]; onChange: (v: string[]) => void; playing?: Set<number> }) {
   const dup = duplicateIndexes(value);

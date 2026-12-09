@@ -8,6 +8,12 @@ describe("booked court numbers", () => {
     expect(courtNumbers([1, 3, 5], 3)).toEqual([1, 3, 5]);
     expect(courtNumbers([1, 3], 3)).toEqual([1, 2, 3]);
   });
+  it("returns saved numbers ascending without mutating them (rows saved before the rule)", () => {
+    const saved = [3, 4, 5, 2];
+    expect(courtNumbers(saved, 4)).toEqual([2, 3, 4, 5]);
+    expect(saved).toEqual([3, 4, 5, 2]);
+    expect(courtNumbers([10, 9, 2], 3)).toEqual([2, 9, 10]); // numeric, not string, order
+  });
   it("＋ suggests one above the highest number", () => {
     expect(nextCourtNumber([1, 2, 3])).toBe(4);
     expect(nextCourtNumber(["3", "4", "5"])).toBe(6);
@@ -16,9 +22,10 @@ describe("booked court numbers", () => {
     expect(nextCourtNumber(["", "2"])).toBe(3);
     expect(nextCourtNumber([998, 999, 1])).toBe(2);
   });
-  it("shows courts in the organizer's order, never dropping a live game", () => {
-    expect(courtOrder([5, 3, 4], [3])).toEqual([5, 3, 4]);
+  it("shows courts ascending, never dropping a live game", () => {
+    expect(courtOrder([5, 3, 4], [3])).toEqual([3, 4, 5]);
     expect(courtOrder([5], [8, 7, 5])).toEqual([5, 7, 8]);
+    expect(courtOrder([3, 5], [4, 4])).toEqual([3, 4, 5]); // an extra live court lands in its place
   });
   it("blocks removing or renumbering a court that has a game", () => {
     expect(blockedCourts([2, 3, 4, 5], [3, 4, 5])).toEqual([]);
@@ -36,6 +43,8 @@ describe("booked court numbers", () => {
     expect([...duplicateIndexes(["03", "3"])]).toEqual([0, 1]);
     expect(duplicateIndexes(["1", "", ""]).size).toBe(0);
     expect(parseCourtNumbers(["1", "3", "5"])).toEqual({ ok: true, numbers: [1, 3, 5] });
+    expect(parseCourtNumbers(["3", "4", "5", "2"])).toEqual({ ok: true, numbers: [2, 3, 4, 5] });
+    expect(parseCourtNumbers(["10", "9", "02"])).toEqual({ ok: true, numbers: [2, 9, 10] });
     expect(parseCourtNumbers([1, 3, 3])).toEqual({ ok: false, error: "เลขคอร์ทซ้ำกัน" });
     expect(parseCourtNumbers(["03", "3"])).toEqual({ ok: false, error: "เลขคอร์ทซ้ำกัน" });
     expect(parseCourtNumbers(["1", "1000"]).ok).toBe(false);

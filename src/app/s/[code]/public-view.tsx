@@ -6,7 +6,7 @@ import { Av, LevelsProvider, Lv, thaiDate, timeRange } from "@/components/ui";
 import { LevelPicker } from "@/components/level-picker";
 import { canEndMatch } from "@/lib/player-flow";
 import { HOME_LABEL, notReadyLabel } from "@/lib/ready";
-import { myStatus } from "@/lib/my-status";
+import { myCourts, myCourtsFirst, myStatus } from "@/lib/my-status";
 import { skipLabel } from "@/lib/reservations";
 import Splash from "@/components/splash";
 import { InfoSheet, RankTab, Tabs, type Tab } from "@/components/rank";
@@ -243,7 +243,7 @@ export default function PublicView({ code, initial, viewer: initialViewer }: { c
  */
 function MeBar({ st, nameOf, name, picture, playerId, friendUrl, code, busy, onReady, onHome, onStart }: { st: PublicState; nameOf: (id: string) => string; name: string; picture: string | null; playerId: string; friendUrl: string | null; code: string; busy: boolean; onReady: (ready: boolean) => void; onHome: () => void; onStart: (matchId: string, el: HTMLButtonElement) => void }) {
   const sp = st.players.find((p) => p.playerId === playerId);
-  const court = st.courts.find((c) => c.match && [...c.match.teamA, ...c.match.teamB].some((p) => p.playerId === playerId));
+  const court = myCourts(st.courts, playerId)[0]; // the started game before a รอเริ่ม one, like myStatus
   const home = sp?.status === "left";
   const inSession = !!sp && !home;
   const playing = st.courts.some((c) => c.match?.started && [...c.match.teamA, ...c.match.teamB].some((p) => p.playerId === playerId));
@@ -354,9 +354,3 @@ function RegisterSheet({ code, levels, account, close, done }: { code: string; l
   );
 }
 
-/** The court I'm on first, then the rest in their existing order. */
-function myCourtsFirst(courts: CourtView[], meId: string | undefined): CourtView[] {
-  if (!meId) return courts;
-  const mine = (c: CourtView) => !!c.match && [...c.match.teamA, ...c.match.teamB].some((p) => p.playerId === meId);
-  return [...courts.filter(mine), ...courts.filter((c) => !mine(c))];
-}
