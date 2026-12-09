@@ -337,6 +337,7 @@ label.f { display: block; font-size: 13px; font-weight: 700; margin: 10px 0 6px;
 .stat-mini .k { font-size: 10px; color: var(--muted); font-family: var(--font-kanit), "Kanit", sans-serif; font-weight: 600; }
 .stat-mini .v { font-size: 16px; font-weight: 800; font-family: var(--font-kanit), "Kanit", sans-serif; color: var(--ink); line-height: 1.2; }
 .stat-mini.hi .v { color: var(--teal); }
+.stats-row.five { grid-template-columns: repeat(5, 1fr); }
 .recent { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .recent .ri { font-size: 12px; padding: 8px 10px; background: #faf8f3; border: 1.5px solid var(--line); border-radius: 6px; line-height: 1.4; }
 .recent .ri .w { color: var(--play); font-weight: 700; font-family: var(--font-kanit), "Kanit", sans-serif; }
@@ -398,6 +399,8 @@ button.stat-pill { cursor: pointer; }
 /* 🛠 ผู้ช่วย (helper) */
 .helper-tag { font: 700 10px var(--font-kanit), "Kanit", sans-serif; color: #7c2d12; background: #ffedd5; border: 1px solid #fdba74; border-radius: 4px; padding: 1px 6px; margin-left: 6px; white-space: nowrap; vertical-align: middle; }
 .nm-btn { flex: 1; min-width: 0; background: none; border: 0; padding: 0; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.roster-who { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.roster-who .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .helper-tgl { display: flex; align-items: center; gap: 12px; width: 100%; border: 1.5px solid var(--line); border-radius: var(--r-btn); padding: 12px; background: #fff; margin: 6px 0 10px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
 .helper-tgl .t { flex: 1; }
 .helper-tgl .t b { display: block; font-size: 15px; }
